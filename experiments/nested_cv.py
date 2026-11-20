@@ -11,6 +11,7 @@
 # Output:
 # results/tables/experiment_results_<model_name>.csv (one file per model)
 # results/optuna_studies/optuna_studies.db (all Optuna studies)
+import argparse
 import json
 import time
 import optuna
@@ -490,5 +491,20 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
 
 
 # RUN ON ITS OWN (from the project root)
+# e.g. python experiments/nested_cv.py random_forest
+# argparse (not sys.argv) validates the name against MODELS and lists the
+# available models in --help and in the error message.
 if __name__ == '__main__':
-    run_experiments()
+
+    parser = argparse.ArgumentParser(
+        description='Runs the nested cross-validation of one model.'
+    )
+    parser.add_argument(
+        'model_name',
+        nargs='?',
+        default='logistic_regression',
+        choices=list(MODELS),
+        help='model to run (default: logistic_regression)'
+    )
+
+    run_experiments(parser.parse_args().model_name)
