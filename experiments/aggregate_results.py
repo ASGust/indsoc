@@ -1,15 +1,13 @@
 # RESULTS AGGREGATION
 #
-# Joins the per-fold results of every model run by nested_cv.py and
-# summarizes each model and scenario by the mean and standard deviation
-# of the metrics over the outer folds.
+# Combines results from all models and summarizes each model
+# and scenario using the mean and standard deviation across
+# outer folds.
 #
-# Input (found by glob, so new models are picked up automatically):
-# results/tables/experiment_results_*.csv
-#
+# Input: results/tables/experiment_results_*.csv
 # Output:
-# results/tables/all_folds_combined.csv
-# results/tables/final_summary.csv
+#   results/tables/all_folds_combined.csv
+#   results/tables/final_summary.csv
 import pandas as pd
 from pathlib import Path
 
@@ -30,7 +28,7 @@ EXPECTED_COLUMNS = (
 
 
 def load_all_results():
-    """Reads and concatenates every per-model results CSV."""
+    #Reads and concatenates every per-model results CSV.
 
     files = sorted(TABLES_DIR.glob(RESULTS_PATTERN))
 
@@ -60,11 +58,8 @@ def load_all_results():
 
 
 def summarize(all_folds):
-    """
-    Returns one row per model and scenario with <metric>_mean and
-    <metric>_std, sorted by f1_macro_mean in descending order.
-    """
 
+    #Returns model and scenario metrics as mean and standard deviation, sorted by f1_macro_mean in descending order.
     grouped = all_folds.groupby(['model', 'scenario'], sort=False)[METRICS]
 
     summary = grouped.agg(['mean', 'std'])
@@ -84,7 +79,7 @@ def summarize(all_folds):
 
 # MAIN FUNCTION
 def aggregate_results():
-    """Builds, saves and prints the combined and summary tables."""
+    #Builds, saves and prints the combined and summary tables.
 
     print('=' * 70)
     print('RESULTS AGGREGATION')

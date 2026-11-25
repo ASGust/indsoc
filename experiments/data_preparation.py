@@ -1,8 +1,7 @@
 # MODELING DATA PREPARATION
 #
-# Builds the target and the feature matrices of the two experiment
-# scenarios: with and without the indiscipline windows. Both scenarios
-# share exactly the same rows.
+# Prepares target and feature matrices for both scenarios,
+# with and without indiscipline windows, using the same rows.
 #
 # Input:
 # data/processed/final_base.csv
@@ -24,7 +23,7 @@ CONTEXT_COLUMNS = ['league', 'weekday']
 
 
 def load_final_base():
-    """Loads the final base and the column categorization."""
+    #Loads the final base and the column categorization.
 
     base = pd.read_csv(FINAL_BASE_FILE, encoding='utf-8-sig')
 
@@ -35,7 +34,7 @@ def load_final_base():
 
 
 def history_columns(categorization):
-    """Returns the 100 window columns (disciplinary + performance)."""
+    #Returns the 100 window columns (disciplinary + performance).
 
     return (
         categorization['disciplinary_windows']
@@ -44,10 +43,8 @@ def history_columns(categorization):
 
 
 def remove_incomplete_rows(base, categorization):
-    """
-    Drops the rows with NaN in any window column, once, so both scenarios
-    use the same rows.
-    """
+    #Drops the rows with NaN in any window column, once, so both scenarios use the same rows.
+    
 
     rows_before = len(base)
 
@@ -66,7 +63,7 @@ def remove_incomplete_rows(base, categorization):
 
 
 def encode_target(base):
-    """Creates result_encoded from result using TARGET_ENCODING."""
+    #Creates result_encoded from result using TARGET_ENCODING.
 
     base = base.copy()
     base['result_encoded'] = base['result'].map(TARGET_ENCODING)
@@ -80,7 +77,7 @@ def encode_target(base):
 
 
 def encode_context_features(base):
-    """One-hot encodes league and weekday (e.g. league_E0, weekday_Monday)."""
+    #One-hot encodes league and weekday (e.g. league_E0, weekday_Monday).
 
     return pd.get_dummies(
         base,
@@ -92,11 +89,7 @@ def encode_context_features(base):
 
 
 def build_scenario_features(base_encoded, categorization):
-    """
-    Returns the feature matrix of each scenario: 'completo' (all 100
-    windows) and 'sem_indisciplina' (performance windows only), both with
-    the league and weekday one-hot columns.
-    """
+    #Returns feature matrices for both scenarios, including league and weekday one-hot columns.
 
     context_columns = [
         column
@@ -119,10 +112,8 @@ def build_scenario_features(base_encoded, categorization):
 
 # MAIN FUNCTION
 def prepare_modeling_data():
-    """
-    Runs the preparation steps in order and returns y (result_encoded)
-    and X_scenarios, all with the same rows in the same order.
-    """
+    #Runs the preparation steps in order and returns y (result_encoded) and X_scenarios, all with the same rows in the same order.
+    
 
     base, categorization = load_final_base()
 
