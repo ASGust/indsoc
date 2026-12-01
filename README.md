@@ -44,7 +44,7 @@ classes sem benefício real.
 | 3. Análise de disponibilidade e limpeza | `prepare/availability.py` | Concluída |
 | 4. Atributos derivados por partida | `prepare/derived_attributes.py` | Concluída |
 | 5. Janelas deslizantes (médias das 3 a 7 partidas anteriores) | `prepare/rolling_windows.py` | Concluída |
-| 6. Seleção final de colunas | `prepare/final_selection.py` | Concluída |
+| 6. Seleção final de colunas | `prepare/rolling_windows.py` | Concluída |
 | 7. Construção e treinamento dos modelos (modelagem, etapa futura separada da preparação de dados) | — | Pendente |
 | 8. Avaliação e análise dos resultados | — | Pendente |
 
@@ -77,8 +77,7 @@ tcc-futebol-indisciplina-ml/
 │   ├── unification.py
 │   ├── availability.py
 │   ├── derived_attributes.py
-│   ├── rolling_windows.py
-│   └── final_selection.py
+│   └── rolling_windows.py           # Etapas 5 e 6
 ├── data/                            # criada automaticamente pelo código
 │   ├── raw/                         # CSVs originais baixados da fonte
 │   └── processed/

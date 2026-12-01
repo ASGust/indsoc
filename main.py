@@ -9,12 +9,10 @@ from prepare.availability import analyze_availability
 from prepare.derived_attributes import calculate_derived_attributes
 from prepare.rolling_windows import (
     calculate_rolling_windows,
-    OUTPUT_FILE as ATTRIBUTES_BASE_FILE,
-    CATEGORIZATION_FILE
-)
-from prepare.final_selection import (
     select_final_columns,
-    OUTPUT_FILE as FINAL_BASE_FILE
+    OUTPUT_FILE as ATTRIBUTES_BASE_FILE,
+    CATEGORIZATION_FILE,
+    FINAL_BASE_FILE
 )
 
 

@@ -1,6 +1,9 @@
-# ROLLING WINDOWS OF HISTORICAL PERFORMANCE
+# ROLLING WINDOWS OF HISTORICAL PERFORMANCE AND FINAL COLUMN SELECTION
 #
-# Computes each team's averages over its 3 to 7 previous matches.
+# Step 5: computes each team's averages over its 3 to 7 previous matches.
+# Step 6: keeps the 108 modeling columns (identification, pre-match date
+# attributes and the 100 rolling windows). No row is removed; the window
+# NaN values are left for the experiments step.
 #
 # DATA LEAKAGE WARNING:
 # Only earlier matches are used: shift(1) keeps the current match out of
@@ -11,8 +14,9 @@
 # data/processed/clean_base.csv (through the Step 4 attributes)
 #
 # Output:
-# data/processed/attributes_base.csv
-# results/tables/column_categorization.json
+# data/processed/attributes_base.csv (Step 5)
+# results/tables/column_categorization.json (Step 5)
+# data/processed/final_base.csv (Step 6)
 import json
 import pandas as pd
 from pathlib import Path
@@ -22,6 +26,20 @@ from pathlib import Path
 INPUT_FILE = Path('data/processed/clean_base.csv')
 OUTPUT_FILE = Path('data/processed/attributes_base.csv')
 CATEGORIZATION_FILE = Path('results/tables/column_categorization.json')
+FINAL_BASE_FILE = Path('data/processed/final_base.csv')
+
+# Step 6 identification columns. Includes the target (result) and
+# weekday/month, known before the match
+IDENTIFICATION_COLUMNS = [
+    'league',
+    'season',
+    'date',
+    'home_team',
+    'away_team',
+    'result',
+    'weekday',
+    'month'
+]
 
 WINDOW_SIZES = [3, 4, 5, 6, 7]
 
@@ -448,7 +466,115 @@ def calculate_rolling_windows(base_with_attributes):
     return final_base
 
 
-# RUN STEPS 4 AND 5 ON THEIR OWN
+# STEP 6 - FINAL COLUMN SELECTION
+def list_window_columns():
+    """
+    Lists the 100 window columns in the attributes base order: side, then
+    window size, then statistic.
+    """
+
+    return [
+        f'{side}_{statistic}_avg_last{window_size}'
+        for side in HISTORY_SOURCE_COLUMNS
+        for window_size in WINDOW_SIZES
+        for statistic in WINDOW_STATISTICS
+    ]
+
+
+def check_columns_present(base, columns):
+    """
+    Raises an error if any expected column is missing, so an incomplete
+    final base is never saved silently.
+    """
+
+    missing_columns = [
+        column
+        for column in columns
+        if column not in base.columns
+    ]
+
+    if missing_columns:
+        raise KeyError(
+            f'Expected columns missing from the attributes base: '
+            f'{missing_columns}'
+        )
+
+
+def report_window_nan(base, window_columns):
+    """
+    Prints the NaN count per window column and the rows with NaN per window
+    size, and returns the per-column counts.
+    """
+
+    nan_per_column = base[window_columns].isna().sum()
+
+    print('\n' + '-' * 70)
+    print('MISSING VALUES (NaN) PER WINDOW COLUMN')
+    print('-' * 70)
+
+    for column, count in nan_per_column.items():
+        print(f'{column:<40} {count:>5}')
+
+    print('\n' + '-' * 70)
+    print('ROWS WITH NaN PER WINDOW SIZE')
+    print('-' * 70)
+
+    for window_size in WINDOW_SIZES:
+
+        size_columns = [
+            column
+            for column in window_columns
+            if column.endswith(f'_avg_last{window_size}')
+        ]
+
+        rows_with_nan = int(base[size_columns].isna().any(axis=1).sum())
+
+        print(f'Window last{window_size}: {rows_with_nan} row(s) with NaN')
+
+    return nan_per_column
+
+
+def select_final_columns(attributes_base):
+    """Runs Step 6: selects the final columns, saves them and returns them."""
+
+    print('=' * 70)
+    print('STEP 6 - FINAL COLUMN SELECTION')
+    print('=' * 70)
+
+    window_columns = list_window_columns()
+    final_columns = IDENTIFICATION_COLUMNS + window_columns
+
+    check_columns_present(attributes_base, final_columns)
+
+    final_base = attributes_base[final_columns].copy()
+
+    print(f'\nColumns kept ({len(final_columns)}):')
+
+    for position, column in enumerate(final_columns, start=1):
+        print(f'{position:>3}. {column}')
+
+    report_window_nan(final_base, window_columns)
+
+    FINAL_BASE_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+    final_base.to_csv(FINAL_BASE_FILE, index=False, encoding='utf-8-sig')
+
+    print('\n' + '=' * 70)
+    print('STEP 6 COMPLETED')
+    print('=' * 70)
+
+    print(
+        f'Final base shape: '
+        f'{len(final_base)} rows x '
+        f'{len(final_base.columns)} columns'
+    )
+
+    print(f'Final base saved to: {FINAL_BASE_FILE}')
+
+    return final_base
+
+
+# RUN STEPS 4, 5 AND 6 ON THEIR OWN
 if __name__ == '__main__':
 
     # Imported here so main.py can still import this module from the
@@ -502,3 +628,5 @@ if __name__ == '__main__':
     print(f'\n[OK] Categorization file saved to:\n{CATEGORIZATION_FILE.as_posix()}')
 
     print('=' * 70)
+
+    select_final_columns(attributes_base)
