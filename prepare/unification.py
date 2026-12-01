@@ -1,14 +1,13 @@
 # DATA UNIFICATION
+import sys
 import pandas as pd
 from pathlib import Path
 
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python prepare/unification.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-# SETTINGS
-RAW_DATA_DIR = Path('data/raw')
-
-PROCESSED_DATA_DIR = Path('data/processed')
-
-OUTPUT_FILE = 'unified_base.csv'
+from names import PROCESSED_DATA_DIR, RAW_DATA_DIR, UNIFIED_BASE_FILE
 
 
 # COLUMN WHITELIST AND RENAMING
@@ -268,7 +267,7 @@ def unify_files():
 
     unified_base = unified_base[leading_columns + other_columns]
 
-    output_path = PROCESSED_DATA_DIR / OUTPUT_FILE
+    output_path = UNIFIED_BASE_FILE
 
     unified_base.to_csv(output_path, index=False, encoding='utf-8-sig')
 

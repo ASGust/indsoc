@@ -7,14 +7,18 @@
 # data/processed/final_base.csv
 # results/tables/column_categorization.json
 import json
+import sys
 import pandas as pd
 from pathlib import Path
 
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python experiments/data_preparation.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from names import CATEGORIZATION_FILE, FINAL_BASE_FILE
+
 
 # SETTINGS
-FINAL_BASE_FILE = Path('data/processed/final_base.csv')
-CATEGORIZATION_FILE = Path('results/tables/column_categorization.json')
-
 # Target encoding, used later to read the confusion matrix:
 # 0 = H (home win), 1 = D (draw), 2 = A (away win)
 TARGET_ENCODING = {'H': 0, 'D': 1, 'A': 2}

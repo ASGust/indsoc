@@ -12,6 +12,7 @@
 # results/optuna_studies/optuna_studies.db
 import argparse
 import json
+import sys
 import time
 import optuna
 import pandas as pd
@@ -33,6 +34,12 @@ from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python experiments/nested_cv.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from names import METRICS
+
 # Works both as python experiments/nested_cv.py and as a package import
 try:
     from experiments.data_preparation import prepare_modeling_data
@@ -48,8 +55,6 @@ RANDOM_STATE = 42
 OUTER_FOLDS = 10
 INNER_FOLDS = 10
 N_TRIALS = 50
-
-METRICS = ['accuracy', 'precision_macro', 'recall_macro', 'f1_macro', 'mcc']
 
 
 # MODELS

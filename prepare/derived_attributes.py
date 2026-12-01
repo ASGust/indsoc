@@ -5,13 +5,19 @@
 #
 # Input:
 # data/processed/clean_base.csv
+import sys
 import numpy as np
 import pandas as pd
 from pathlib import Path
 
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python prepare/derived_attributes.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from names import CLEAN_BASE_FILE
+
 
 # SETTINGS
-INPUT_FILE = Path('data/processed/clean_base.csv')
 
 # Points per result: H = home win, D = draw, A = away win
 HOME_POINTS = {'H': 3, 'D': 1, 'A': 0}
@@ -204,13 +210,13 @@ def calculate_derived_attributes(clean_base):
 # RUN THE STEP ON ITS OWN
 if __name__ == '__main__':
 
-    if not INPUT_FILE.exists():
+    if not CLEAN_BASE_FILE.exists():
 
-        print(f'[ERROR] Input file not found: {INPUT_FILE}')
+        print(f'[ERROR] Input file not found: {CLEAN_BASE_FILE}')
 
     else:
 
-        clean_base = pd.read_csv(INPUT_FILE, encoding='utf-8-sig')
+        clean_base = pd.read_csv(CLEAN_BASE_FILE, encoding='utf-8-sig')
 
         # The CSV stores dates as text
         clean_base['date'] = pd.to_datetime(clean_base['date'], errors='coerce')

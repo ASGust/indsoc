@@ -18,16 +18,23 @@
 # results/tables/column_categorization.json (Step 5)
 # data/processed/final_base.csv (Step 6)
 import json
+import sys
 import pandas as pd
 from pathlib import Path
 
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python prepare/rolling_windows.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from names import (
+    ATTRIBUTES_BASE_FILE,
+    CATEGORIZATION_FILE,
+    CLEAN_BASE_FILE,
+    FINAL_BASE_FILE
+)
+
 
 # SETTINGS
-INPUT_FILE = Path('data/processed/clean_base.csv')
-OUTPUT_FILE = Path('data/processed/attributes_base.csv')
-CATEGORIZATION_FILE = Path('results/tables/column_categorization.json')
-FINAL_BASE_FILE = Path('data/processed/final_base.csv')
-
 # Step 6 identification columns. Includes the target (result) and
 # weekday/month, known before the match
 IDENTIFICATION_COLUMNS = [
@@ -583,10 +590,10 @@ if __name__ == '__main__':
 
     print('\nLoading the clean base...')
 
-    if not INPUT_FILE.exists():
-        raise FileNotFoundError(f'Input file not found: {INPUT_FILE}')
+    if not CLEAN_BASE_FILE.exists():
+        raise FileNotFoundError(f'Input file not found: {CLEAN_BASE_FILE}')
 
-    clean_base = pd.read_csv(INPUT_FILE, encoding='utf-8-sig')
+    clean_base = pd.read_csv(CLEAN_BASE_FILE, encoding='utf-8-sig')
 
     # The CSV stores dates as text
     clean_base['date'] = pd.to_datetime(clean_base['date'], errors='coerce')
@@ -595,9 +602,11 @@ if __name__ == '__main__':
 
     attributes_base = calculate_rolling_windows(base_with_attributes)
 
-    OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ATTRIBUTES_BASE_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-    attributes_base.to_csv(OUTPUT_FILE, index=False, encoding='utf-8-sig')
+    attributes_base.to_csv(
+        ATTRIBUTES_BASE_FILE, index=False, encoding='utf-8-sig'
+    )
 
     new_window_columns = [
         column
@@ -624,7 +633,7 @@ if __name__ == '__main__':
         f'{len(attributes_base.columns)} columns'
     )
 
-    print(f'\nFinal file saved to: {OUTPUT_FILE}')
+    print(f'\nFinal file saved to: {ATTRIBUTES_BASE_FILE}')
     print(f'\n[OK] Categorization file saved to:\n{CATEGORIZATION_FILE.as_posix()}')
 
     print('=' * 70)

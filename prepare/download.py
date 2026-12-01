@@ -1,6 +1,13 @@
 # DATA DOWNLOAD
+import sys
 import requests
 from pathlib import Path
+
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python prepare/download.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from names import RAW_DATA_DIR
 
 
 # SETTINGS
@@ -27,8 +34,6 @@ SEASONS = [
 ]
 
 BASE_URL = 'https://www.football-data.co.uk/mmz4281'
-
-RAW_DATA_DIR = Path('data/raw')
 
 
 # MAIN PROGRAM

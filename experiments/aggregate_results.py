@@ -8,18 +8,22 @@
 # Output:
 #   results/tables/all_folds_combined.csv
 #   results/tables/final_summary.csv
+import sys
 import pandas as pd
 from pathlib import Path
 
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python experiments/aggregate_results.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from names import METRICS, RESULTS_TABLES_DIR
+
 
 # SETTINGS
-TABLES_DIR = Path('results/tables')
 RESULTS_PATTERN = 'experiment_results_*.csv'
 
-COMBINED_FILE = TABLES_DIR / 'all_folds_combined.csv'
-SUMMARY_FILE = TABLES_DIR / 'final_summary.csv'
-
-METRICS = ['accuracy', 'precision_macro', 'recall_macro', 'f1_macro', 'mcc']
+COMBINED_FILE = RESULTS_TABLES_DIR / 'all_folds_combined.csv'
+SUMMARY_FILE = RESULTS_TABLES_DIR / 'final_summary.csv'
 
 EXPECTED_COLUMNS = (
     ['model', 'scenario', 'outer_fold'] + METRICS
@@ -30,11 +34,12 @@ EXPECTED_COLUMNS = (
 def load_all_results():
     #Reads and concatenates every per-model results CSV.
 
-    files = sorted(TABLES_DIR.glob(RESULTS_PATTERN))
+    files = sorted(RESULTS_TABLES_DIR.glob(RESULTS_PATTERN))
 
     if not files:
         raise FileNotFoundError(
-            f'No file matching {TABLES_DIR / RESULTS_PATTERN} was found.'
+            f'No file matching '
+            f'{RESULTS_TABLES_DIR / RESULTS_PATTERN} was found.'
         )
 
     tables = []

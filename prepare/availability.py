@@ -1,14 +1,17 @@
 # DATA AVAILABILITY ANALYSIS
+import sys
 import pandas as pd
 from pathlib import Path
 
+# Project root on sys.path, so names.py is found also when this file runs
+# on its own (python prepare/availability.py)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-# SETTINGS
-INPUT_FILE = Path('data/processed/unified_base.csv')
-
-OUTPUT_FILE = Path('data/processed/clean_base.csv')
-
-REPORT_FILE = Path('results/tables/availability_report.txt')
+from names import (
+    AVAILABILITY_REPORT_FILE,
+    CLEAN_BASE_FILE,
+    UNIFIED_BASE_FILE
+)
 
 
 # MAIN STATISTICAL COLUMNS
@@ -447,8 +450,8 @@ def analyze_availability(unified_base):
     print('STEP 3 - AVAILABILITY ANALYSIS')
     print('=' * 60)
 
-    OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CLEAN_BASE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    AVAILABILITY_REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
     report_before = build_availability_report(unified_base)
 
@@ -478,15 +481,15 @@ def analyze_availability(unified_base):
 
     print('\n' + report_text)
 
-    REPORT_FILE.write_text(report_text, encoding='utf-8')
+    AVAILABILITY_REPORT_FILE.write_text(report_text, encoding='utf-8')
 
-    clean_base.to_csv(OUTPUT_FILE, index=False, encoding='utf-8-sig')
+    clean_base.to_csv(CLEAN_BASE_FILE, index=False, encoding='utf-8-sig')
 
     print('\n' + '=' * 60)
     print('STEP 3 COMPLETED')
     print('=' * 60)
-    print(f'Clean base saved to: {OUTPUT_FILE}')
-    print(f'Report saved to: {REPORT_FILE}')
+    print(f'Clean base saved to: {CLEAN_BASE_FILE}')
+    print(f'Report saved to: {AVAILABILITY_REPORT_FILE}')
 
     return clean_base
 
@@ -494,12 +497,12 @@ def analyze_availability(unified_base):
 # RUN THE STEP ON ITS OWN
 if __name__ == '__main__':
 
-    if not INPUT_FILE.exists():
+    if not UNIFIED_BASE_FILE.exists():
 
-        print(f'[ERROR] Input file not found: {INPUT_FILE}')
+        print(f'[ERROR] Input file not found: {UNIFIED_BASE_FILE}')
 
     else:
 
-        unified_base = pd.read_csv(INPUT_FILE, encoding='utf-8-sig')
+        unified_base = pd.read_csv(UNIFIED_BASE_FILE, encoding='utf-8-sig')
 
         analyze_availability(unified_base)
