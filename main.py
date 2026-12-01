@@ -3,16 +3,16 @@
 # Run from the project root: python main.py
 import sys
 
-from prepare.step1_download import download_all_files
-from prepare.step2_unification import unify_files
-from prepare.step3_availability import analyze_availability
-from prepare.step4_derived_attributes import calculate_derived_attributes
-from prepare.step5_rolling_windows import (
+from prepare.download import download_all_files
+from prepare.unification import unify_files
+from prepare.availability import analyze_availability
+from prepare.derived_attributes import calculate_derived_attributes
+from prepare.rolling_windows import (
     calculate_rolling_windows,
     OUTPUT_FILE as ATTRIBUTES_BASE_FILE,
     CATEGORIZATION_FILE
 )
-from prepare.step6_final_selection import (
+from prepare.final_selection import (
     select_final_columns,
     OUTPUT_FILE as FINAL_BASE_FILE
 )

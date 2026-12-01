@@ -39,12 +39,12 @@ classes sem benefício real.
 ### Etapas do pipeline
 | Etapa | Script | Status |
 |---|---|---|
-| 1. Download com cache | `prepare/step1_download.py` | Concluída |
-| 2. Unificação da base | `prepare/step2_unification.py` | Concluída |
-| 3. Análise de disponibilidade e limpeza | `prepare/step3_availability.py` | Concluída |
-| 4. Atributos derivados por partida | `prepare/step4_derived_attributes.py` | Concluída |
-| 5. Janelas deslizantes (médias das 3 a 7 partidas anteriores) | `prepare/step5_rolling_windows.py` | Concluída |
-| 6. Seleção final de colunas | `prepare/step6_final_selection.py` | Concluída |
+| 1. Download com cache | `prepare/download.py` | Concluída |
+| 2. Unificação da base | `prepare/unification.py` | Concluída |
+| 3. Análise de disponibilidade e limpeza | `prepare/availability.py` | Concluída |
+| 4. Atributos derivados por partida | `prepare/derived_attributes.py` | Concluída |
+| 5. Janelas deslizantes (médias das 3 a 7 partidas anteriores) | `prepare/rolling_windows.py` | Concluída |
+| 6. Seleção final de colunas | `prepare/final_selection.py` | Concluída |
 | 7. Construção e treinamento dos modelos (modelagem, etapa futura separada da preparação de dados) | — | Pendente |
 | 8. Avaliação e análise dos resultados | — | Pendente |
 
@@ -73,12 +73,12 @@ O relatório completo dessa análise está em
 tcc-futebol-indisciplina-ml/
 ├── main.py                          # executa o pipeline em sequência
 ├── prepare/
-│   ├── step1_download.py
-│   ├── step2_unification.py
-│   ├── step3_availability.py
-│   ├── step4_derived_attributes.py
-│   ├── step5_rolling_windows.py
-│   └── step6_final_selection.py
+│   ├── download.py
+│   ├── unification.py
+│   ├── availability.py
+│   ├── derived_attributes.py
+│   ├── rolling_windows.py
+│   └── final_selection.py
 ├── data/                            # criada automaticamente pelo código
 │   ├── raw/                         # CSVs originais baixados da fonte
 │   └── processed/
@@ -109,7 +109,7 @@ tcc-futebol-indisciplina-ml/
    ```
    Ou execute uma etapa individualmente, por exemplo:
    ```
-   python prepare/step3_availability.py
+   python prepare/availability.py
    ```
    (nesse caso, a etapa lê a base já processada em
    `data/processed/`, sem precisar rodar as etapas anteriores).

@@ -453,7 +453,7 @@ if __name__ == '__main__':
 
     # Imported here so main.py can still import this module from the
     # prepare package
-    from step4_derived_attributes import calculate_derived_attributes
+    from derived_attributes import calculate_derived_attributes
 
     print('\nLoading the clean base...')
 
