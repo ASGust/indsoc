@@ -17,3 +17,6 @@ CATEGORIZATION_FILE = RESULTS_TABLES_DIR / 'column_categorization.json'
 
 # Evaluation metrics shared by the experiments scripts
 METRICS = ['accuracy', 'precision_macro', 'recall_macro', 'f1_macro', 'mcc']
+
+# Log line format used by every logging.basicConfig call
+LOG_FORMAT = '%(asctime)s [%(levelname)s] %(name)s: %(message)s'

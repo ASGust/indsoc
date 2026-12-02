@@ -5,6 +5,7 @@
 #
 # Input:
 # data/processed/clean_base.csv
+import logging
 import sys
 import numpy as np
 import pandas as pd
@@ -14,7 +15,9 @@ from pathlib import Path
 # on its own (python prepare/derived_attributes.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from names import CLEAN_BASE_FILE
+from names import CLEAN_BASE_FILE, LOG_FORMAT
+
+logger = logging.getLogger(__name__)
 
 
 # SETTINGS
@@ -134,17 +137,16 @@ def calculate_derived_attributes(clean_base):
     each match's own data, and returns the base.
     """
 
-    print('\n' + '=' * 70)
-    print('STEP 4 - DERIVED ATTRIBUTES')
-    print('=' * 70)
+    logger.info('STEP 4 - DERIVED ATTRIBUTES')
 
     base = clean_base.copy()
 
     rows_before = len(base)
 
-    print('\nShape before feature engineering:')
-    print(f'Rows     : {rows_before}')
-    print(f'Columns  : {len(base.columns)}')
+    logger.info(
+        f'Shape before feature engineering: {rows_before} rows x '
+        f'{len(base.columns)} columns'
+    )
 
     base = calculate_points(base)
     base = calculate_indiscipline_indexes(base)
@@ -152,50 +154,43 @@ def calculate_derived_attributes(clean_base):
     base = calculate_shot_efficiency(base)
     base = calculate_time_attributes(base)
 
-    print('\nShape after feature engineering:')
-    print(f'Rows     : {len(base)}')
-    print(f'Columns  : {len(base.columns)}')
+    logger.info(
+        f'Shape after feature engineering: {len(base)} rows x '
+        f'{len(base.columns)} columns'
+    )
 
     if len(base) == rows_before:
-        print('[OK] The number of rows was preserved.')
+        logger.info('The number of rows was preserved.')
     else:
-        print('[WARNING] The number of rows changed.')
+        logger.warning('The number of rows changed.')
 
     print('\nCreated columns:')
     for column in CREATED_COLUMNS:
         print(f' - {column}')
 
     # Missing values in the created columns
-    print('\n' + '-' * 70)
-    print('MISSING VALUES CHECK IN THE CREATED COLUMNS')
-    print('-' * 70)
-
     missing_values = base[CREATED_COLUMNS].isna().sum()
 
     for column, count in missing_values[missing_values > 0].items():
-        print(f'[WARNING] {column}: {count} missing value(s).')
+        logger.warning(f'{column}: {count} missing value(s).')
 
     if missing_values.sum() == 0:
-        print('[OK] No missing value was introduced in the created columns.')
+        logger.info('No missing value was introduced in the created columns.')
 
     # Infinite values in the created columns
-    print('\n' + '-' * 70)
-    print('INFINITE VALUES CHECK IN THE CREATED COLUMNS')
-    print('-' * 70)
-
     infinite_values = base[CREATED_COLUMNS].isin([np.inf, -np.inf]).sum()
 
     if infinite_values.sum() > 0:
-        print('[WARNING] Infinite values were found:')
-        print(infinite_values[infinite_values > 0])
+        logger.warning(
+            'Infinite values were found:\n'
+            f'{infinite_values[infinite_values > 0].to_string()}'
+        )
     else:
-        print('[OK] No infinite value was found in the created columns.')
+        logger.info('No infinite value was found in the created columns.')
 
-    print("\n'referee' column check:")
-    print(f"Missing values in referee: {base['referee'].isna().sum()}")
-    print(
-        "Note: the gaps in 'referee' were already present in the clean "
-        'base and are not considered missing values introduced by Step 4.'
+    logger.info(
+        f"Missing values in referee: {base['referee'].isna().sum()} "
+        '(already present in the clean base, not introduced by Step 4)'
     )
 
     print('\n' + '-' * 70)
@@ -210,9 +205,14 @@ def calculate_derived_attributes(clean_base):
 # RUN THE STEP ON ITS OWN
 if __name__ == '__main__':
 
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
+
     if not CLEAN_BASE_FILE.exists():
 
-        print(f'[ERROR] Input file not found: {CLEAN_BASE_FILE}')
+        logger.error(f'Input file not found: {CLEAN_BASE_FILE}')
 
     else:
 

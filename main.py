@@ -1,12 +1,14 @@
 # FULL PROJECT PIPELINE
 # Chains Steps 1 to 6; each step only runs if the previous one succeeded.
 # Run from the project root: python main.py
+import logging
 import sys
 
 from names import (
     ATTRIBUTES_BASE_FILE,
     CATEGORIZATION_FILE,
-    FINAL_BASE_FILE
+    FINAL_BASE_FILE,
+    LOG_FORMAT
 )
 from prepare.download import download_all_files
 from prepare.unification import unify_files
@@ -17,12 +19,14 @@ from prepare.rolling_windows import (
     select_final_columns
 )
 
+logger = logging.getLogger(__name__)
+
 
 def stop_pipeline(message):
     """Reports where the pipeline stopped and exits with an error code."""
 
-    print(f'\n[main] [ERROR] {message}')
-    print('[main] Pipeline stopped.')
+    logger.error(message)
+    logger.error('Pipeline stopped.')
 
     sys.exit(1)
 
@@ -30,8 +34,15 @@ def stop_pipeline(message):
 # MAIN PROGRAM
 def main():
 
+    # The only logging configuration of the pipeline; the modules just
+    # create their own logger
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
+
     # STEP 1 - DOWNLOAD
-    print('\n[main] Step 1/6: download...')
+    logger.info('Step 1/6: download...')
 
     download_summary = download_all_files()
 
@@ -40,7 +51,7 @@ def main():
         stop_pipeline('No CSV file available (0 downloaded and 0 cached).')
 
     # STEP 2 - UNIFICATION
-    print('\n[main] Step 2/6: unification...')
+    logger.info('Step 2/6: unification...')
 
     unified_base = unify_files()
 
@@ -51,7 +62,7 @@ def main():
         )
 
     # STEP 3 - AVAILABILITY AND CLEANING
-    print('\n[main] Step 3/6: availability and cleaning...')
+    logger.info('Step 3/6: availability and cleaning...')
 
     try:
         clean_base = analyze_availability(unified_base)
@@ -60,7 +71,7 @@ def main():
         stop_pipeline(f'Step 3 failed: {error}')
 
     # STEP 4 - DERIVED ATTRIBUTES
-    print('\n[main] Step 4/6: derived attributes...')
+    logger.info('Step 4/6: derived attributes...')
 
     try:
         base_with_attributes = calculate_derived_attributes(clean_base)
@@ -69,7 +80,7 @@ def main():
         stop_pipeline(f'Step 4 failed: {error}')
 
     # STEP 5 - ROLLING WINDOWS
-    print('\n[main] Step 5/6: rolling windows...')
+    logger.info('Step 5/6: rolling windows...')
 
     try:
         # Also saves the column categorization
@@ -89,7 +100,7 @@ def main():
         stop_pipeline(f'Step 5 failed: {error}')
 
     # STEP 6 - FINAL COLUMN SELECTION
-    print('\n[main] Step 6/6: final column selection...')
+    logger.info('Step 6/6: final column selection...')
 
     try:
         final_base = select_final_columns(attributes_base)
@@ -98,21 +109,17 @@ def main():
         stop_pipeline(f'Step 6 failed: {error}')
 
     # FINAL SUMMARY
-    print('\n' + '=' * 70)
-    print('[main] PIPELINE COMPLETED')
-    print('=' * 70)
-
-    print(
-        f'Final base dimensions: '
-        f'{len(final_base)} rows x '
-        f'{len(final_base.columns)} columns'
+    logger.info(
+        f'PIPELINE COMPLETED - final base dimensions: '
+        f'{len(final_base)} rows x {len(final_base.columns)} columns'
     )
 
-    print('\nMain files generated:')
-    print(f' - {ATTRIBUTES_BASE_FILE.as_posix()}')
-    print(f' - {CATEGORIZATION_FILE.as_posix()}')
-    print(f' - {FINAL_BASE_FILE.as_posix()}')
-    print('=' * 70)
+    logger.info(
+        'Main files generated: '
+        f'{ATTRIBUTES_BASE_FILE.as_posix()}, '
+        f'{CATEGORIZATION_FILE.as_posix()}, '
+        f'{FINAL_BASE_FILE.as_posix()}'
+    )
 
 
 # RUN THE PIPELINE

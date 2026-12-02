@@ -1,4 +1,5 @@
 # DATA DOWNLOAD
+import logging
 import sys
 import requests
 from pathlib import Path
@@ -7,7 +8,9 @@ from pathlib import Path
 # on its own (python prepare/download.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from names import RAW_DATA_DIR
+from names import LOG_FORMAT, RAW_DATA_DIR
+
+logger = logging.getLogger(__name__)
 
 
 # SETTINGS
@@ -57,13 +60,13 @@ def download_all_files():
             file_path = RAW_DATA_DIR / file_name
 
             if file_path.exists():
-                print(f'[CACHE] {file_name} already exists.')
+                logger.debug(f'[CACHE] {file_name} already exists.')
                 cached_count += 1
                 continue
 
             url = f'{BASE_URL}/{season}/{league}.csv'
 
-            print(f'[DOWNLOAD] Downloading {file_name}...')
+            logger.info(f'[DOWNLOAD] Downloading {file_name}...')
 
             try:
 
@@ -77,28 +80,24 @@ def download_all_files():
 
                 file_path.write_bytes(response.content)
 
-                print(f'[OK] {file_name} downloaded successfully.')
+                logger.info(f'{file_name} downloaded successfully.')
                 downloaded_count += 1
 
             except requests.exceptions.RequestException as error:
 
-                print(f'[ERROR] Failed to download {file_name}: {error}')
+                logger.error(f'Failed to download {file_name}: {error}')
                 failed_count += 1
 
             except Exception as error:
 
-                print(f'[ERROR] Problem saving {file_name}: {error}')
+                logger.error(f'Problem saving {file_name}: {error}')
                 failed_count += 1
 
     # FINAL SUMMARY
-    print('\n' + '=' * 60)
-    print('DOWNLOAD SUMMARY')
-    print('=' * 60)
-
-    print(f'Files downloaded now : {downloaded_count}')
-    print(f'Files already cached : {cached_count}')
-    print(f'Files failed         : {failed_count}')
-    print('=' * 60)
+    logger.info(
+        f'DOWNLOAD SUMMARY - downloaded now: {downloaded_count} | '
+        f'already cached: {cached_count} | failed: {failed_count}'
+    )
 
     return {
         'downloaded': downloaded_count,
@@ -109,4 +108,10 @@ def download_all_files():
 
 # RUN THE PROGRAM
 if __name__ == '__main__':
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
+
     download_all_files()

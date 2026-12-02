@@ -1,13 +1,16 @@
 # RESULTS AGGREGATION
 #
-# Combines results from all models and summarizes each model
-# and scenario using the mean and standard deviation across
-# outer folds.
+# Joins the per-fold results of every model run by nested_cv.py and
+# summarizes each model and scenario by the mean and standard deviation
+# of the metrics over the outer folds.
 #
-# Input: results/tables/experiment_results_*.csv
+# Input (found by glob, so new models are picked up automatically):
+# results/tables/experiment_results_*.csv
+#
 # Output:
-#   results/tables/all_folds_combined.csv
-#   results/tables/final_summary.csv
+# results/tables/all_folds_combined.csv
+# results/tables/final_summary.csv
+import logging
 import sys
 import pandas as pd
 from pathlib import Path
@@ -16,7 +19,9 @@ from pathlib import Path
 # on its own (python experiments/aggregate_results.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from names import METRICS, RESULTS_TABLES_DIR
+from names import LOG_FORMAT, METRICS, RESULTS_TABLES_DIR
+
+logger = logging.getLogger(__name__)
 
 
 # SETTINGS
@@ -32,7 +37,7 @@ EXPECTED_COLUMNS = (
 
 
 def load_all_results():
-    #Reads and concatenates every per-model results CSV.
+    """Reads and concatenates every per-model results CSV."""
 
     files = sorted(RESULTS_TABLES_DIR.glob(RESULTS_PATTERN))
 
@@ -55,7 +60,7 @@ def load_all_results():
                 f'{file.name} is missing columns: {sorted(missing_columns)}'
             )
 
-        print(f'Loaded {file.name}: {len(table)} rows')
+        logger.info(f'Loaded {file.name}: {len(table)} rows')
 
         tables.append(table[EXPECTED_COLUMNS])
 
@@ -63,8 +68,11 @@ def load_all_results():
 
 
 def summarize(all_folds):
+    """
+    Returns one row per model and scenario with <metric>_mean and
+    <metric>_std, sorted by f1_macro_mean in descending order.
+    """
 
-    #Returns model and scenario metrics as mean and standard deviation, sorted by f1_macro_mean in descending order.
     grouped = all_folds.groupby(['model', 'scenario'], sort=False)[METRICS]
 
     summary = grouped.agg(['mean', 'std'])
@@ -84,11 +92,9 @@ def summarize(all_folds):
 
 # MAIN FUNCTION
 def aggregate_results():
-    #Builds, saves and prints the combined and summary tables.
+    """Builds, saves and prints the combined and summary tables."""
 
-    print('=' * 70)
-    print('RESULTS AGGREGATION')
-    print('=' * 70)
+    logger.info('RESULTS AGGREGATION')
 
     all_folds = load_all_results()
     summary = summarize(all_folds)
@@ -101,12 +107,18 @@ def aggregate_results():
     print('=' * 70)
     print(summary.to_string(index=False))
 
-    print(f'\nCombined folds saved to: {COMBINED_FILE}')
-    print(f'Summary saved to: {SUMMARY_FILE}')
+    logger.info(f'Combined folds saved to: {COMBINED_FILE}')
+    logger.info(f'Summary saved to: {SUMMARY_FILE}')
 
     return all_folds, summary
 
 
 # RUN ON ITS OWN (from the project root)
 if __name__ == '__main__':
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
+
     aggregate_results()

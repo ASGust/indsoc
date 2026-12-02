@@ -1,4 +1,5 @@
 # DATA UNIFICATION
+import logging
 import sys
 import pandas as pd
 from pathlib import Path
@@ -7,7 +8,14 @@ from pathlib import Path
 # on its own (python prepare/unification.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from names import PROCESSED_DATA_DIR, RAW_DATA_DIR, UNIFIED_BASE_FILE
+from names import (
+    LOG_FORMAT,
+    PROCESSED_DATA_DIR,
+    RAW_DATA_DIR,
+    UNIFIED_BASE_FILE
+)
+
+logger = logging.getLogger(__name__)
 
 
 # COLUMN WHITELIST AND RENAMING
@@ -80,7 +88,7 @@ def collect_headers(files):
 
         except Exception as error:
 
-            print(f'[ERROR] Could not read the header of {file.name}: {error}')
+            logger.error(f'Could not read the header of {file.name}: {error}')
 
     return sorted(all_columns)
 
@@ -100,23 +108,15 @@ def check_possession_and_passes(columns):
         if 'pass' in column.lower()
     ]
 
-    print('\n' + '=' * 60)
-    print('BALL POSSESSION AND PASSES CHECK')
-    print('=' * 60)
-
     if possession_columns:
-        print('Possible possession columns:')
-        for column in possession_columns:
-            print(f'  - {column}')
+        logger.info(f'Possible possession columns: {possession_columns}')
     else:
-        print('No ball possession column found.')
+        logger.info('No ball possession column found.')
 
     if pass_columns:
-        print('\nPossible pass columns:')
-        for column in pass_columns:
-            print(f'  - {column}')
+        logger.info(f'Possible pass columns: {pass_columns}')
     else:
-        print('No pass column found.')
+        logger.info('No pass column found.')
 
 
 def read_file(file):
@@ -194,9 +194,7 @@ def unify_files():
     returns it.
     """
 
-    print('=' * 60)
-    print('STEP 2 - BUILDING THE UNIFIED TABLE')
-    print('=' * 60)
+    logger.info('STEP 2 - BUILDING THE UNIFIED TABLE')
 
     PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -204,12 +202,11 @@ def unify_files():
 
     if not files:
 
-        print('\n[ERROR] No CSV file was found in:')
-        print(RAW_DATA_DIR)
+        logger.error(f'No CSV file was found in: {RAW_DATA_DIR}')
 
         return
 
-    print(f'\nFiles found: {len(files)}')
+    logger.info(f'Files found: {len(files)}')
 
     all_columns = collect_headers(files)
 
@@ -227,8 +224,6 @@ def unify_files():
 
     for file in files:
 
-        print(f'\nProcessing: {file.name}')
-
         try:
 
             table = read_file(file)
@@ -238,15 +233,15 @@ def unify_files():
 
             tables.append(table)
 
-            print(f'  Matches loaded: {len(table)}')
+            logger.info(f'Processed {file.name}: {len(table)} matches loaded')
 
         except Exception as error:
 
-            print(f'  [ERROR] Could not process {file.name}: {error}')
+            logger.error(f'Could not process {file.name}: {error}')
 
     if not tables:
 
-        print('\n[ERROR] No file could be processed.')
+        logger.error('No file could be processed.')
 
         return
 
@@ -272,25 +267,30 @@ def unify_files():
     unified_base.to_csv(output_path, index=False, encoding='utf-8-sig')
 
     # FINAL RESULT
-    print('\n' + '=' * 60)
-    print('FINAL RESULT')
-    print('=' * 60)
-
-    print(f'\nNumber of rows: {unified_base.shape[0]}')
-    print(f'Number of columns: {unified_base.shape[1]}')
+    logger.info(
+        f'Unified base: {unified_base.shape[0]} rows x '
+        f'{unified_base.shape[1]} columns'
+    )
 
     print('\nFirst 5 rows:')
     print(unified_base.head(5).to_string(index=False))
 
-    print('\nMissing values per column:')
-    print(unified_base.isna().sum())
+    logger.info(
+        'Missing values per column:\n'
+        f'{unified_base.isna().sum().to_string()}'
+    )
 
-    print('\nBase saved to:')
-    print(output_path)
+    logger.info(f'Base saved to: {output_path}')
 
     return unified_base
 
 
 # RUN THE PROGRAM
 if __name__ == '__main__':
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
+
     unify_files()

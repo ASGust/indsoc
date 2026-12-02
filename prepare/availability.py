@@ -1,4 +1,5 @@
 # DATA AVAILABILITY ANALYSIS
+import logging
 import sys
 import pandas as pd
 from pathlib import Path
@@ -10,8 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from names import (
     AVAILABILITY_REPORT_FILE,
     CLEAN_BASE_FILE,
+    LOG_FORMAT,
     UNIFIED_BASE_FILE
 )
+
+logger = logging.getLogger(__name__)
 
 
 # MAIN STATISTICAL COLUMNS
@@ -58,13 +62,10 @@ def remove_empty_rows(unified_base):
 
     removed_rows = rows_before - len(clean_base)
 
-    print('\n' + '=' * 60)
-    print('GHOST ROW REMOVAL')
-    print('=' * 60)
-
-    print(f'Rows before cleaning : {rows_before}')
-    print(f'Rows removed         : {removed_rows}')
-    print(f'Rows after cleaning  : {len(clean_base)}')
+    logger.info(
+        f'Ghost row removal - before: {rows_before} | '
+        f'removed: {removed_rows} | after: {len(clean_base)}'
+    )
 
     return clean_base, removed_rows
 
@@ -176,24 +177,22 @@ def remove_matches_without_stats(base):
 
     removed_matches = base[without_stats_mask].copy()
 
-    print('\n' + '=' * 60)
-    print('REMOVAL OF MATCHES WITHOUT STATISTICS')
-    print('=' * 60)
-
-    print(f'Matches identified for removal: {len(removed_matches)}')
+    logger.info(
+        f'Matches without statistics identified for removal: '
+        f'{len(removed_matches)}'
+    )
 
     if len(removed_matches) > 0:
 
         print('\nRemoved matches:')
         print(removed_matches[MATCH_SUMMARY_COLUMNS].to_string(index=False))
 
-    else:
-        print('No match without statistics was found.')
-
     clean_base = base[~without_stats_mask].copy()
 
-    print(f'\nRows before removal: {len(base)}')
-    print(f'Rows after removal: {len(clean_base)}')
+    logger.info(
+        f'Removal of matches without statistics - before: {len(base)} | '
+        f'after: {len(clean_base)}'
+    )
 
     return clean_base, removed_matches
 
@@ -446,9 +445,7 @@ def analyze_availability(unified_base):
     saves the clean base and the availability report and returns the base.
     """
 
-    print('=' * 60)
-    print('STEP 3 - AVAILABILITY ANALYSIS')
-    print('=' * 60)
+    logger.info('STEP 3 - AVAILABILITY ANALYSIS')
 
     CLEAN_BASE_FILE.parent.mkdir(parents=True, exist_ok=True)
     AVAILABILITY_REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -485,11 +482,9 @@ def analyze_availability(unified_base):
 
     clean_base.to_csv(CLEAN_BASE_FILE, index=False, encoding='utf-8-sig')
 
-    print('\n' + '=' * 60)
-    print('STEP 3 COMPLETED')
-    print('=' * 60)
-    print(f'Clean base saved to: {CLEAN_BASE_FILE}')
-    print(f'Report saved to: {AVAILABILITY_REPORT_FILE}')
+    logger.info('STEP 3 COMPLETED')
+    logger.info(f'Clean base saved to: {CLEAN_BASE_FILE}')
+    logger.info(f'Report saved to: {AVAILABILITY_REPORT_FILE}')
 
     return clean_base
 
@@ -497,9 +492,14 @@ def analyze_availability(unified_base):
 # RUN THE STEP ON ITS OWN
 if __name__ == '__main__':
 
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
+
     if not UNIFIED_BASE_FILE.exists():
 
-        print(f'[ERROR] Input file not found: {UNIFIED_BASE_FILE}')
+        logger.error(f'Input file not found: {UNIFIED_BASE_FILE}')
 
     else:
 

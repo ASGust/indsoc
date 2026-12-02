@@ -18,6 +18,7 @@
 # results/tables/column_categorization.json (Step 5)
 # data/processed/final_base.csv (Step 6)
 import json
+import logging
 import sys
 import pandas as pd
 from pathlib import Path
@@ -30,8 +31,11 @@ from names import (
     ATTRIBUTES_BASE_FILE,
     CATEGORIZATION_FILE,
     CLEAN_BASE_FILE,
-    FINAL_BASE_FILE
+    FINAL_BASE_FILE,
+    LOG_FORMAT
 )
+
+logger = logging.getLogger(__name__)
 
 
 # SETTINGS
@@ -232,10 +236,6 @@ def check_data_leakage(base, team_history, sample_size=3):
     and checks they all come before the current one.
     """
 
-    print('\n' + '-' * 70)
-    print('DATA LEAKAGE CHECK')
-    print('-' * 70)
-
     # Fixed seed so the results can be reproduced
     test_matches = base.sample(n=min(sample_size, len(base)), random_state=42)
 
@@ -249,28 +249,29 @@ def check_data_leakage(base, team_history, sample_size=3):
             & (team_history['date'] < current_date)
         ].sort_values(['date', 'match_id'], ascending=False).head(3)
 
-        print(f'\nTest match {number}:')
-        print(f"Current date  : {current_date.strftime('%Y-%m-%d')}")
-        print(f'Home team     : {home_team}')
-        print(f"Away team     : {match['away_team']}")
-
-        print("\nHome team's last 3 earlier matches used as history:")
+        match_label = (
+            f"Leakage check {number}: {current_date.strftime('%Y-%m-%d')} "
+            f"{home_team} x {match['away_team']}"
+        )
 
         if len(previous_matches) == 0:
-            print('No earlier match available.')
+            logger.info(f'{match_label} - no earlier match available.')
             continue
 
-        for _, history_row in previous_matches.iterrows():
-            print(
-                f" - {history_row['date'].strftime('%Y-%m-%d')} "
-                f"| {history_row['team']} "
-                f"| {history_row['side']}"
-            )
+        history_dates = ', '.join(
+            previous_matches['date'].dt.strftime('%Y-%m-%d')
+        )
 
         if (previous_matches['date'] < current_date).all():
-            print('[OK] All dates used are strictly before the current match.')
+            logger.info(
+                f'{match_label} - history dates ({history_dates}) are all '
+                'strictly before the current match.'
+            )
         else:
-            print('[WARNING] A date that is not before the current match was found.')
+            logger.warning(
+                f'{match_label} - a history date ({history_dates}) is not '
+                'before the current match.'
+            )
 
 
 def build_missing_report(base, window_sizes=WINDOW_SIZES):
@@ -280,10 +281,6 @@ def build_missing_report(base, window_sizes=WINDOW_SIZES):
     """
 
     report = {}
-
-    print('\n' + '-' * 70)
-    print('MISSING VALUES REPORT IN THE HISTORICAL WINDOWS')
-    print('-' * 70)
 
     for window_size in window_sizes:
 
@@ -306,7 +303,7 @@ def build_missing_report(base, window_sizes=WINDOW_SIZES):
             'distinct_teams_affected': len(affected_teams)
         }
 
-        print(
+        logger.info(
             f'Window last{window_size}: '
             f'{report[window_size]["rows_with_nan"]} row(s) with NaN | '
             f'{len(affected_teams)} distinct team(s) affected'
@@ -424,51 +421,39 @@ def calculate_rolling_windows(base_with_attributes):
     missing values, saves the column categorization and returns the base.
     """
 
-    print('\n' + '=' * 70)
-    print('STEP 5 - ROLLING WINDOWS OF HISTORICAL PERFORMANCE')
-    print('=' * 70)
+    logger.info('STEP 5 - ROLLING WINDOWS OF HISTORICAL PERFORMANCE')
 
     team_history = build_team_history(base_with_attributes)
 
-    print('\n[OK] Team history built.')
-    print(f'Rows in the long history: {len(team_history)}')
+    logger.info(f'Team history built: {len(team_history)} rows')
 
     if len(team_history) == len(base_with_attributes) * 2:
-        print('[OK] Each match produced two rows in the history.')
+        logger.info('Each match produced two rows in the history.')
     else:
-        print('[WARNING] The history does not have exactly two rows per match.')
+        logger.warning(
+            'The history does not have exactly two rows per match.'
+        )
 
     history_with_averages = calculate_rolling_averages(team_history)
 
-    print('[OK] Historical averages of 3 to 7 matches computed.')
+    logger.info('Historical averages of 3 to 7 matches computed.')
 
     final_base = merge_history_into_base(
         base_with_attributes,
         history_with_averages
     )
 
-    print('[OK] Historical averages added to the original base.')
+    logger.info('Historical averages added to the original base.')
 
     check_data_leakage(base_with_attributes, team_history)
 
-    missing_report = build_missing_report(final_base)
+    build_missing_report(final_base)
 
     categorization_path = save_column_categorization(
         build_column_categorization(final_base)
     )
 
-    print(f'\n[OK] Column categorization saved to: {categorization_path}')
-
-    print('\n' + '=' * 70)
-    print('HISTORICAL WINDOWS SUMMARY')
-    print('=' * 70)
-
-    for window_size, summary in missing_report.items():
-        print(
-            f'last{window_size}: '
-            f"{summary['rows_with_nan']} row(s) with NaN | "
-            f"{summary['distinct_teams_affected']} team(s) affected"
-        )
+    logger.info(f'Column categorization saved to: {categorization_path}')
 
     return final_base
 
@@ -509,22 +494,19 @@ def check_columns_present(base, columns):
 
 def report_window_nan(base, window_columns):
     """
-    Prints the NaN count per window column and the rows with NaN per window
+    Logs the NaN count per window column and the rows with NaN per window
     size, and returns the per-column counts.
     """
 
     nan_per_column = base[window_columns].isna().sum()
 
-    print('\n' + '-' * 70)
-    print('MISSING VALUES (NaN) PER WINDOW COLUMN')
-    print('-' * 70)
-
-    for column, count in nan_per_column.items():
-        print(f'{column:<40} {count:>5}')
-
-    print('\n' + '-' * 70)
-    print('ROWS WITH NaN PER WINDOW SIZE')
-    print('-' * 70)
+    logger.info(
+        'Missing values (NaN) per window column:\n'
+        + '\n'.join(
+            f'{column:<40} {count:>5}'
+            for column, count in nan_per_column.items()
+        )
+    )
 
     for window_size in WINDOW_SIZES:
 
@@ -536,7 +518,9 @@ def report_window_nan(base, window_columns):
 
         rows_with_nan = int(base[size_columns].isna().any(axis=1).sum())
 
-        print(f'Window last{window_size}: {rows_with_nan} row(s) with NaN')
+        logger.info(
+            f'Window last{window_size}: {rows_with_nan} row(s) with NaN'
+        )
 
     return nan_per_column
 
@@ -544,9 +528,7 @@ def report_window_nan(base, window_columns):
 def select_final_columns(attributes_base):
     """Runs Step 6: selects the final columns, saves them and returns them."""
 
-    print('=' * 70)
-    print('STEP 6 - FINAL COLUMN SELECTION')
-    print('=' * 70)
+    logger.info('STEP 6 - FINAL COLUMN SELECTION')
 
     window_columns = list_window_columns()
     final_columns = IDENTIFICATION_COLUMNS + window_columns
@@ -566,17 +548,12 @@ def select_final_columns(attributes_base):
 
     final_base.to_csv(FINAL_BASE_FILE, index=False, encoding='utf-8-sig')
 
-    print('\n' + '=' * 70)
-    print('STEP 6 COMPLETED')
-    print('=' * 70)
-
-    print(
-        f'Final base shape: '
-        f'{len(final_base)} rows x '
+    logger.info(
+        f'STEP 6 COMPLETED - final base shape: {len(final_base)} rows x '
         f'{len(final_base.columns)} columns'
     )
 
-    print(f'Final base saved to: {FINAL_BASE_FILE}')
+    logger.info(f'Final base saved to: {FINAL_BASE_FILE}')
 
     return final_base
 
@@ -588,7 +565,12 @@ if __name__ == '__main__':
     # prepare package
     from derived_attributes import calculate_derived_attributes
 
-    print('\nLoading the clean base...')
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
+
+    logger.info('Loading the clean base...')
 
     if not CLEAN_BASE_FILE.exists():
         raise FileNotFoundError(f'Input file not found: {CLEAN_BASE_FILE}')
@@ -614,28 +596,17 @@ if __name__ == '__main__':
         if '_avg_last' in column
     ]
 
-    print('\n' + '=' * 70)
-    print('NEW WINDOW COLUMNS')
-    print('=' * 70)
-
-    print(f'Number of new window columns: {len(new_window_columns)}')
+    print(f'\nNew window columns ({len(new_window_columns)}):')
 
     for column in new_window_columns:
         print(f' - {column}')
 
-    print('\n' + '=' * 70)
-    print('STEP 5 - COMPLETED')
-    print('=' * 70)
-
-    print(
-        f'Final base shape: '
+    logger.info(
+        f'STEP 5 COMPLETED - attributes base shape: '
         f'{len(attributes_base)} rows x '
         f'{len(attributes_base.columns)} columns'
     )
 
-    print(f'\nFinal file saved to: {ATTRIBUTES_BASE_FILE}')
-    print(f'\n[OK] Categorization file saved to:\n{CATEGORIZATION_FILE.as_posix()}')
-
-    print('=' * 70)
+    logger.info(f'Attributes base saved to: {ATTRIBUTES_BASE_FILE}')
 
     select_final_columns(attributes_base)

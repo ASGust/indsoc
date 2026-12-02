@@ -1,17 +1,19 @@
 # NESTED CROSS-VALIDATION WITH OPTUNA
 #
-# Outer loop: 10 stratified folds for model evaluation.
-# Inner loop: 10 stratified folds for hyperparameter tuning using macro F1.
-# Both scenarios share the same outer folds.
+# Outer loop: 10 stratified folds to estimate performance on unseen data.
+# Inner loop: 10 stratified folds over each outer training set, where
+# Optuna tunes the hyperparameters by macro F1. Both scenarios use the
+# same outer folds, since they share the same y.
 #
 # Input:
-# data/processed/final_base.csv
+# data/processed/final_base.csv (through prepare_modeling_data)
 #
 # Output:
-# results/tables/experiment_results_<model_name>.csv
-# results/optuna_studies/optuna_studies.db
+# results/tables/experiment_results_<model_name>.csv (one file per model)
+# results/optuna_studies/optuna_studies.db (all Optuna studies)
 import argparse
 import json
+import logging
 import sys
 import time
 import optuna
@@ -38,7 +40,9 @@ from xgboost import XGBClassifier
 # on its own (python experiments/nested_cv.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from names import METRICS
+from names import LOG_FORMAT, METRICS
+
+logger = logging.getLogger(__name__)
 
 # Works both as python experiments/nested_cv.py and as a package import
 try:
@@ -48,7 +52,8 @@ except ModuleNotFoundError:
 
 
 # SETTINGS
-# One SQLite file for the whole project, one study per model, scenario and outer fold (e.g. knn__completo__fold3)
+# One SQLite file for the whole project, one study per model, scenario
+# and outer fold (e.g. knn__completo__fold3)
 STUDIES_DB = Path('results/optuna_studies/optuna_studies.db')
 
 RANDOM_STATE = 42
@@ -64,7 +69,7 @@ N_TRIALS = 50
 # Models may override n_trials and inner_folds; otherwise,
 # N_TRIALS and INNER_FOLDS are used. Outer folds remain the same.
 def suggest_max_depth(trial, low, high):
-    #Suggests either no depth limit or a max_depth between low and high.
+    """Suggests either no depth limit or a max_depth between low and high."""
 
     params = {
         'limit_max_depth': trial.suggest_categorical(
@@ -79,7 +84,7 @@ def suggest_max_depth(trial, low, high):
 
 
 def max_depth_from(params):
-    #Returns the max_depth value of the params (None = no limit).
+    """Returns the max_depth value of the params (None = no limit)."""
 
     return params['max_depth'] if params['limit_max_depth'] else None
 
@@ -228,7 +233,8 @@ def suggest_svm(trial):
         )
     }
 
-    # gamma is only used with the RBF kernel. After StandardScaler, 'scale' and 'auto' are equivalent, so a numeric range is used.
+    # gamma is only used with the RBF kernel. After StandardScaler, 'scale'
+    # and 'auto' are equivalent, so a numeric range is used.
     if params['kernel'] == 'rbf':
         params['gamma'] = trial.suggest_float('gamma', 1e-4, 1.0, log=True)
 
@@ -236,7 +242,8 @@ def suggest_svm(trial):
 
 
 def build_svm(params):
-    # probability is left at its default (False): it is deprecated in scikit-learn 1.9 and predict_proba is not used
+    # probability is left at its default (False): it is deprecated in
+    # scikit-learn 1.9 and predict_proba is not used
     return Pipeline([
         ('scaler', StandardScaler()),
         ('model', SVC(
@@ -271,7 +278,8 @@ MODELS = {
         'suggest_params': suggest_knn,
         'build_pipeline': build_knn
     },
-    # SVM temporarily disabled by advisor's decision (17/11/2026) due to high computational cost (~40–44 hours).
+    # SVM temporarily disabled by advisor's decision (17/11/2026) due to
+    # high computational cost (~40–44 hours).
     # Implementation retained for future use.
     # 'svm': {
     #     'suggest_params': suggest_svm,
@@ -283,7 +291,7 @@ MODELS = {
 
 
 def compute_metrics(y_true, y_pred):
-    #Computes the 5 evaluation metrics on the outer test fold.
+    """Computes the 5 evaluation metrics on the outer test fold."""
 
     return {
         'accuracy': accuracy_score(y_true, y_pred),
@@ -299,7 +307,10 @@ def compute_metrics(y_true, y_pred):
 
 
 def tune_hyperparameters(model, X_train, y_train, n_trials, study_name):
-    #Tunes hyperparameters with Optuna using the mean inner-fold macro F1.
+    """
+    Runs the Optuna search on the outer training set, scoring each trial
+    by the mean macro F1 of the inner folds. Returns the best params.
+    """
 
     inner_cv = StratifiedKFold(
         n_splits=model.get('inner_folds', INNER_FOLDS),
@@ -323,8 +334,10 @@ def tune_hyperparameters(model, X_train, y_train, n_trials, study_name):
 
     STUDIES_DB.parent.mkdir(parents=True, exist_ok=True)
 
-    # load_if_exists=True: an interrupted fold resumes saved trials and runs only the remaining ones up to n_trials.
-    # To restart a fold, delete its study first: optuna.delete_study(study_name=..., storage=f'sqlite:///{STUDIES_DB}')
+    # load_if_exists=True: an interrupted fold resumes saved trials and runs
+    # only the remaining ones up to n_trials.
+    # To restart a fold, delete its study first:
+    # optuna.delete_study(study_name=..., storage=f'sqlite:///{STUDIES_DB}')
     study = optuna.create_study(
         study_name=study_name,
         storage=f'sqlite:///{STUDIES_DB}',
@@ -337,8 +350,10 @@ def tune_hyperparameters(model, X_train, y_train, n_trials, study_name):
         deepcopy=False, states=[optuna.trial.TrialState.COMPLETE]
     ))
 
-    # On resume, the same seed would repeat the first trials, so the seed is shifted. 
-    # A resumed study is valid but not identical to an uninterrupted one; a new study keeps seed RANDOM_STATE.
+    # On resume, the same seed would repeat the first trials, so the seed is
+    # shifted.
+    # A resumed study is valid but not identical to an uninterrupted one; a
+    # new study keeps seed RANDOM_STATE.
     if completed_trials:
         study.sampler = optuna.samplers.TPESampler(
             seed=RANDOM_STATE + completed_trials
@@ -350,7 +365,10 @@ def tune_hyperparameters(model, X_train, y_train, n_trials, study_name):
 
 
 def run_nested_cv(model_name, scenario, X, y, outer_splits, n_trials=None):
-    #Runs nested cross-validation for one model and scenario, returning one result per outer fold. Uses the model's n_trials by default.
+    """
+    Runs the nested cross-validation of one model on one scenario and
+    returns one result row per outer fold. n_trials=None uses the model's.
+    """
 
     model = MODELS[model_name]
     n_trials = n_trials or model.get('n_trials', N_TRIALS)
@@ -385,18 +403,18 @@ def run_nested_cv(model_name, scenario, X, y, outer_splits, n_trials=None):
             'fold_time_seconds': round(fold_time, 1)
         })
 
-        print(f'\n[{scenario}] Outer fold {fold}/{len(outer_splits)} '
-              f'- {fold_time:.1f} s')
-        print('  ' + ' | '.join(
-            f'{name}: {metrics[name]:.4f}' for name in METRICS
-        ))
-        print(f'  Best params: {best_params}')
+        logger.info(
+            f'[{scenario}] Outer fold {fold}/{len(outer_splits)} '
+            f'- {fold_time:.1f} s | '
+            + ' | '.join(f'{name}: {metrics[name]:.4f}' for name in METRICS)
+        )
+        logger.info(f'[{scenario}] Best params: {best_params}')
 
     return fold_results
 
 
 def summarize_results(results):
-    #Prints the mean and standard deviation of each metric per scenario.
+    """Prints the mean and standard deviation of each metric per scenario."""
 
     print('\n' + '=' * 70)
     print('SUMMARY (mean +- std over the outer folds)')
@@ -415,7 +433,10 @@ def summarize_results(results):
 
 # MAIN FUNCTION
 def run_experiments(model_name='logistic_regression', n_trials=None):
-    #Runs nested cross-validation for one model across both scenarios, saves and returns the results.
+    """
+    Runs the nested cross-validation of one model on both scenarios,
+    saves the per-fold results and returns them.
+    """
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
 
@@ -437,11 +458,11 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
 
     for scenario, X in X_scenarios.items():
 
-        print('\n' + '=' * 70)
-        print(f'MODEL {model_name} - SCENARIO {scenario} '
-              f'({X.shape[1]} features)')
-        print(f'Trials: {n_trials} | inner folds: {inner_folds}')
-        print('=' * 70)
+        logger.info(
+            f'MODEL {model_name} - SCENARIO {scenario} '
+            f'({X.shape[1]} features) | trials: {n_trials} | '
+            f'inner folds: {inner_folds}'
+        )
 
         scenario_start = time.perf_counter()
 
@@ -451,8 +472,10 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
 
         scenario_time = time.perf_counter() - scenario_start
 
-        print(f'\n[{scenario}] Total time: {scenario_time:.1f} s '
-              f'({scenario_time / 60:.1f} min)')
+        logger.info(
+            f'[{scenario}] Total time: {scenario_time:.1f} s '
+            f'({scenario_time / 60:.1f} min)'
+        )
 
     results = pd.DataFrame(all_results)
 
@@ -466,15 +489,21 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
 
     summarize_results(results)
 
-    print(f'\nResults saved to: {output_file}')
+    logger.info(f'Results saved to: {output_file}')
 
     return results
 
 
 # RUN ON ITS OWN (from the project root)
 # e.g. python experiments/nested_cv.py random_forest
-# argparse validates model names against MODELS and lists available models in --help and error messages.
+# argparse validates model names against MODELS and lists available models
+# in --help and error messages.
 if __name__ == '__main__':
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format=LOG_FORMAT
+    )
 
     parser = argparse.ArgumentParser(
         description='Runs the nested cross-validation of one model.'
