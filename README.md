@@ -70,7 +70,7 @@ O relatório completo dessa análise está em
 
 ## Estrutura do repositório
 ```
-tcc-futebol-indisciplina-ml/
+indsoc/
 ├── main.py                          # executa o pipeline em sequência
 ├── prepare/
 │   ├── download.py
