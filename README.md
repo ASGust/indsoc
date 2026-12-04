@@ -43,7 +43,7 @@ classes sem benefício real.
 | 2. Unificação da base | `prepare/unification.py` | Concluída |
 | 3. Análise de disponibilidade e limpeza | `prepare/availability.py` | Concluída |
 | 4. Atributos derivados por partida | `prepare/derived_attributes.py` | Concluída |
-| 5. Janelas deslizantes (médias das 3 a 7 partidas anteriores) | `prepare/rolling_windows.py` | Concluída |
+| 5. Janelas deslizantes (médias das 3 a 7 partidas anteriores para desempenho e das 6 a 14 para disciplina) | `prepare/rolling_windows.py` | Concluída |
 | 6. Seleção final de colunas | `prepare/rolling_windows.py` | Concluída |
 | 7. Construção e treinamento dos modelos (modelagem, etapa futura separada da preparação de dados) | — | Pendente |
 | 8. Avaliação e análise dos resultados | — | Pendente |
@@ -136,7 +136,9 @@ A base final (`data/processed/final_base.csv`) tem 18009 partidas e
   - `<statistic>`: `points`, `indiscipline`, `yellow_cards`, `red_cards`,
     `fouls`, `goals_scored`, `goals_conceded`, `shots`,
     `shots_on_target` e `corners`;
-  - `<N>`: de 3 a 7.
+  - `<N>`: de 3 a 7 para as estatísticas de desempenho e de 6 a 14
+    (o dobro) para as disciplinares (`indiscipline`, `yellow_cards`,
+    `red_cards` e `fouls`).
 
 As primeiras partidas de cada time não têm histórico suficiente e ficam
 com valores ausentes nas janelas correspondentes; o tratamento desses

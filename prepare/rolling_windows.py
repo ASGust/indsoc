@@ -1,6 +1,8 @@
 # ROLLING WINDOWS OF HISTORICAL PERFORMANCE AND FINAL COLUMN SELECTION
 #
-# Step 5: computes each team's averages over its 3 to 7 previous matches.
+# Step 5: computes each team's averages over its previous matches: 3 to 7
+# for the performance statistics and 6 to 14 (twice as many) for the
+# disciplinary ones.
 # Step 6: keeps the 108 modeling columns (identification, pre-match date
 # attributes and the 100 rolling windows). No row is removed; the window
 # NaN values are left for the experiments step.
@@ -52,7 +54,13 @@ IDENTIFICATION_COLUMNS = [
     'month'
 ]
 
-WINDOW_SIZES = [3, 4, 5, 6, 7]
+# Window sizes, paired by position into 5 window levels: each disciplinary
+# window is twice the performance window of the same level (3 -> 6, ...,
+# 7 -> 14)
+PERFORMANCE_WINDOW_SIZES = [3, 4, 5, 6, 7]
+DISCIPLINARY_WINDOW_SIZES = [6, 8, 10, 12, 14]
+
+WINDOW_LEVELS = range(len(PERFORMANCE_WINDOW_SIZES))
 
 DISCIPLINARY_STATISTICS = [
     'indiscipline',
@@ -119,16 +127,46 @@ def window_column(statistic, window_size):
     return f'{statistic}_avg_last{window_size}'
 
 
-def window_columns(window_sizes=WINDOW_SIZES):
+def window_sizes_for(statistic):
+    """Returns the window sizes of a disciplinary or performance statistic."""
+
+    if statistic in DISCIPLINARY_STATISTICS:
+        return DISCIPLINARY_WINDOW_SIZES
+
+    return PERFORMANCE_WINDOW_SIZES
+
+
+def level_columns(level):
     """
-    Lists the window columns by window size, then statistic
-    (points_avg_last3, ..., corners_avg_last7).
+    Lists the window columns of one window level, one per statistic
+    (level 0: points_avg_last3, indiscipline_avg_last6, ...).
     """
 
     return [
-        window_column(statistic, window_size)
-        for window_size in window_sizes
+        window_column(statistic, window_sizes_for(statistic)[level])
         for statistic in WINDOW_STATISTICS
+    ]
+
+
+def level_label(level):
+    """Names a window level by its two sizes (e.g. last3/last6)."""
+
+    return (
+        f'last{PERFORMANCE_WINDOW_SIZES[level]}/'
+        f'last{DISCIPLINARY_WINDOW_SIZES[level]}'
+    )
+
+
+def window_columns():
+    """
+    Lists the window columns by window level, then statistic
+    (points_avg_last3, indiscipline_avg_last6, ..., corners_avg_last7).
+    """
+
+    return [
+        column
+        for level in WINDOW_LEVELS
+        for column in level_columns(level)
     ]
 
 
@@ -169,33 +207,41 @@ def build_team_history(base):
     ]
 
 
-def calculate_rolling_averages(team_history, window_sizes=WINDOW_SIZES):
+def calculate_rolling_averages(team_history):
     """
     Adds each team's averages of its previous N matches (shift(1) excludes
-    the current one); NaN while the team has fewer than N matches.
+    the current one); NaN while the team has fewer than N matches. N comes
+    from PERFORMANCE_WINDOW_SIZES or DISCIPLINARY_WINDOW_SIZES.
     """
 
     history_with_averages = team_history.sort_values(
         ['team', 'date', 'match_id']
     ).reset_index(drop=True)
 
-    team_groups = history_with_averages.groupby('team')[WINDOW_STATISTICS]
+    statistic_groups = [
+        (PERFORMANCE_STATISTICS, PERFORMANCE_WINDOW_SIZES),
+        (DISCIPLINARY_STATISTICS, DISCIPLINARY_WINDOW_SIZES)
+    ]
 
-    for window_size in window_sizes:
+    for statistics, window_sizes in statistic_groups:
 
-        averages = team_groups.transform(
-            lambda series: series.shift(1).rolling(
-                window=window_size,
-                min_periods=window_size
-            ).mean()
-        )
+        team_groups = history_with_averages.groupby('team')[statistics]
 
-        averages.columns = [
-            window_column(statistic, window_size)
-            for statistic in averages.columns
-        ]
+        for window_size in window_sizes:
 
-        history_with_averages[averages.columns] = averages
+            averages = team_groups.transform(
+                lambda series: series.shift(1).rolling(
+                    window=window_size,
+                    min_periods=window_size
+                ).mean()
+            )
+
+            averages.columns = [
+                window_column(statistic, window_size)
+                for statistic in averages.columns
+            ]
+
+            history_with_averages[averages.columns] = averages
 
     return history_with_averages
 
@@ -274,20 +320,20 @@ def check_data_leakage(base, team_history, sample_size=3):
             )
 
 
-def build_missing_report(base, window_sizes=WINDOW_SIZES):
+def build_missing_report(base):
     """
-    Counts, per window size, the rows with NaN and the teams affected.
+    Counts, per window level, the rows with NaN and the teams affected.
     Rows are neither removed nor filled.
     """
 
     report = {}
 
-    for window_size in window_sizes:
+    for level in WINDOW_LEVELS:
 
         size_columns = [
-            f'{side}_{window_column(statistic, window_size)}'
+            f'{side}_{column}'
             for side in HISTORY_SOURCE_COLUMNS
-            for statistic in WINDOW_STATISTICS
+            for column in level_columns(level)
         ]
 
         rows_with_nan = base[size_columns].isna().any(axis=1)
@@ -298,14 +344,14 @@ def build_missing_report(base, window_sizes=WINDOW_SIZES):
             | set(base.loc[rows_with_nan, 'away_team'])
         )
 
-        report[window_size] = {
+        report[level_label(level)] = {
             'rows_with_nan': int(rows_with_nan.sum()),
             'distinct_teams_affected': len(affected_teams)
         }
 
         logger.info(
-            f'Window last{window_size}: '
-            f'{report[window_size]["rows_with_nan"]} row(s) with NaN | '
+            f'Window {level_label(level)}: '
+            f'{int(rows_with_nan.sum())} row(s) with NaN | '
             f'{len(affected_teams)} distinct team(s) affected'
         )
 
@@ -417,8 +463,9 @@ def save_column_categorization(categorization):
 # MAIN FUNCTION
 def calculate_rolling_windows(base_with_attributes):
     """
-    Runs Step 5: adds the 3 to 7 match windows, checks for leakage and
-    missing values, saves the column categorization and returns the base.
+    Runs Step 5: adds the performance (3 to 7) and disciplinary (6 to 14)
+    match windows, checks for leakage and missing values, saves the column
+    categorization and returns the base.
     """
 
     logger.info('STEP 5 - ROLLING WINDOWS OF HISTORICAL PERFORMANCE')
@@ -436,7 +483,10 @@ def calculate_rolling_windows(base_with_attributes):
 
     history_with_averages = calculate_rolling_averages(team_history)
 
-    logger.info('Historical averages of 3 to 7 matches computed.')
+    logger.info(
+        'Historical averages computed: 3 to 7 matches (performance) and '
+        '6 to 14 matches (disciplinary).'
+    )
 
     final_base = merge_history_into_base(
         base_with_attributes,
@@ -462,14 +512,13 @@ def calculate_rolling_windows(base_with_attributes):
 def list_window_columns():
     """
     Lists the 100 window columns in the attributes base order: side, then
-    window size, then statistic.
+    window level, then statistic.
     """
 
     return [
-        f'{side}_{statistic}_avg_last{window_size}'
+        f'{side}_{column}'
         for side in HISTORY_SOURCE_COLUMNS
-        for window_size in WINDOW_SIZES
-        for statistic in WINDOW_STATISTICS
+        for column in window_columns()
     ]
 
 
@@ -495,7 +544,7 @@ def check_columns_present(base, columns):
 def report_window_nan(base, window_columns):
     """
     Logs the NaN count per window column and the rows with NaN per window
-    size, and returns the per-column counts.
+    level, and returns the per-column counts.
     """
 
     nan_per_column = base[window_columns].isna().sum()
@@ -508,18 +557,20 @@ def report_window_nan(base, window_columns):
         )
     )
 
-    for window_size in WINDOW_SIZES:
+    # Columns are picked by level, not by suffix: last6 is both a
+    # performance and a disciplinary size
+    for level in WINDOW_LEVELS:
 
         size_columns = [
-            column
-            for column in window_columns
-            if column.endswith(f'_avg_last{window_size}')
+            f'{side}_{column}'
+            for side in HISTORY_SOURCE_COLUMNS
+            for column in level_columns(level)
         ]
 
         rows_with_nan = int(base[size_columns].isna().any(axis=1).sum())
 
         logger.info(
-            f'Window last{window_size}: {rows_with_nan} row(s) with NaN'
+            f'Window {level_label(level)}: {rows_with_nan} row(s) with NaN'
         )
 
     return nan_per_column
