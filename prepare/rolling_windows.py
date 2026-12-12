@@ -1,7 +1,7 @@
 # ROLLING WINDOWS OF HISTORICAL PERFORMANCE AND FINAL COLUMN SELECTION
 #
 # Step 5: computes each team's averages over its previous matches: 3 to 7
-# for the performance statistics and 6 to 14 (twice as many) for the
+# for the performance statistics and 9 to 21 (three times as many) for the
 # disciplinary ones.
 # Step 6: keeps the 108 modeling columns (identification, pre-match date
 # attributes and the 100 rolling windows). No row is removed; the window
@@ -55,10 +55,10 @@ IDENTIFICATION_COLUMNS = [
 ]
 
 # Window sizes, paired by position into 5 window levels: each disciplinary
-# window is twice the performance window of the same level (3 -> 6, ...,
-# 7 -> 14)
+# window is three times the performance window of the same level (3 -> 9,
+# ..., 7 -> 21)
 PERFORMANCE_WINDOW_SIZES = [3, 4, 5, 6, 7]
-DISCIPLINARY_WINDOW_SIZES = [6, 8, 10, 12, 14]
+DISCIPLINARY_WINDOW_SIZES = [9, 12, 15, 18, 21]
 
 WINDOW_LEVELS = range(len(PERFORMANCE_WINDOW_SIZES))
 
@@ -139,7 +139,7 @@ def window_sizes_for(statistic):
 def level_columns(level):
     """
     Lists the window columns of one window level, one per statistic
-    (level 0: points_avg_last3, indiscipline_avg_last6, ...).
+    (level 0: points_avg_last3, indiscipline_avg_last9, ...).
     """
 
     return [
@@ -149,7 +149,7 @@ def level_columns(level):
 
 
 def level_label(level):
-    """Names a window level by its two sizes (e.g. last3/last6)."""
+    """Names a window level by its two sizes (e.g. last3/last9)."""
 
     return (
         f'last{PERFORMANCE_WINDOW_SIZES[level]}/'
@@ -160,7 +160,7 @@ def level_label(level):
 def window_columns():
     """
     Lists the window columns by window level, then statistic
-    (points_avg_last3, indiscipline_avg_last6, ..., corners_avg_last7).
+    (points_avg_last3, indiscipline_avg_last9, ..., corners_avg_last7).
     """
 
     return [
@@ -463,7 +463,7 @@ def save_column_categorization(categorization):
 # MAIN FUNCTION
 def calculate_rolling_windows(base_with_attributes):
     """
-    Runs Step 5: adds the performance (3 to 7) and disciplinary (6 to 14)
+    Runs Step 5: adds the performance (3 to 7) and disciplinary (9 to 21)
     match windows, checks for leakage and missing values, saves the column
     categorization and returns the base.
     """
@@ -485,7 +485,7 @@ def calculate_rolling_windows(base_with_attributes):
 
     logger.info(
         'Historical averages computed: 3 to 7 matches (performance) and '
-        '6 to 14 matches (disciplinary).'
+        '9 to 21 matches (disciplinary).'
     )
 
     final_base = merge_history_into_base(
@@ -557,8 +557,9 @@ def report_window_nan(base, window_columns):
         )
     )
 
-    # Columns are picked by level, not by suffix: last6 is both a
-    # performance and a disciplinary size
+    # Columns are picked by level, not by suffix: with other window
+    # factors, the same size can be both a performance and a
+    # disciplinary size, so a suffix alone would mix the two levels
     for level in WINDOW_LEVELS:
 
         size_columns = [

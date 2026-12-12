@@ -300,7 +300,7 @@ def build_report_text(
     lines.append(
         'Furthermore, keeping missing values in these matches could '
         'propagate the problem to Step 5, especially when building the '
-        'sliding windows of 3 to 7 matches (performance) and 6 to 14 '
+        'sliding windows of 3 to 7 matches (performance) and 9 to 21 '
         'matches (disciplinary), where missing values in the middle of '
         'the window could prevent or distort the calculation '
         'of the historical features.'
