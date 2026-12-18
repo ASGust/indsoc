@@ -21,6 +21,10 @@ CATEGORIZATION_FILE = RESULTS_TABLES_DIR / 'column_categorization.json'
 FEATURE_SELECTION_CATEGORIZATION_FILE = (
     RESULTS_TABLES_DIR / 'feature_selection_column_categorization.json'
 )
+ATTRIBUTE_RANKING_FILE = RESULTS_TABLES_DIR / 'attribute_ranking.csv'
+ATTRIBUTE_RANKING_BY_STATISTIC_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_ranking_by_statistic.csv'
+)
 
 # Evaluation metrics shared by the experiments scripts
 METRICS = ['accuracy', 'precision_macro', 'recall_macro', 'f1_macro', 'mcc']
