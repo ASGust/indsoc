@@ -2,9 +2,8 @@
 #
 # Outer loop: 10 stratified folds to estimate performance on unseen data.
 # Inner loop: 10 stratified folds over each outer training set, where
-# Optuna tunes the hyperparameters by macro F1. Each scenario builds its
-# own outer folds (same StratifiedKFold settings), since the scenarios
-# may keep different rows.
+# Optuna tunes the hyperparameters by macro F1. Both scenarios use the
+# same outer folds, since they share the same y.
 #
 # Input:
 # data/processed/final_base.csv (through prepare_modeling_data)
@@ -445,26 +444,24 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
     n_trials = n_trials or MODELS[model_name].get('n_trials', N_TRIALS)
     inner_folds = MODELS[model_name].get('inner_folds', INNER_FOLDS)
 
-    scenarios = prepare_modeling_data()
+    y, X_scenarios = prepare_modeling_data()
 
-    # Same settings for every scenario; the splits are built per scenario,
-    # since each one has its own rows
+    # Same outer folds for both scenarios
     outer_cv = StratifiedKFold(
         n_splits=OUTER_FOLDS,
         shuffle=True,
         random_state=RANDOM_STATE
     )
+    outer_splits = list(outer_cv.split(X_scenarios['completo'], y))
 
     all_results = []
 
-    for scenario, (X, y) in scenarios.items():
-
-        outer_splits = list(outer_cv.split(X, y))
+    for scenario, X in X_scenarios.items():
 
         logger.info(
             f'MODEL {model_name} - SCENARIO {scenario} '
-            f'({X.shape[1]} features, {len(y)} rows) | '
-            f'trials: {n_trials} | inner folds: {inner_folds}'
+            f'({X.shape[1]} features) | trials: {n_trials} | '
+            f'inner folds: {inner_folds}'
         )
 
         scenario_start = time.perf_counter()

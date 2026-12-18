@@ -1,9 +1,7 @@
 # MODELING DATA PREPARATION
 #
 # Prepares target and feature matrices for both scenarios,
-# with and without indiscipline windows. Each scenario drops only the
-# rows with missing values in its own window columns, so the two
-# scenarios may keep different rows.
+# with and without indiscipline windows, using the same rows.
 #
 # Input:
 # data/processed/final_base.csv
@@ -51,34 +49,20 @@ def history_columns(categorization):
     )
 
 
-def scenario_window_columns(categorization):
+def remove_incomplete_rows(base, categorization):
     """
-    Returns the window columns of each scenario: 'completo' uses all 100
-    (disciplinary + performance), 'sem_indisciplina' only the 60
-    performance ones.
-    """
-
-    return {
-        'completo': history_columns(categorization),
-        'sem_indisciplina': categorization['performance_style_windows']
-    }
-
-
-def remove_incomplete_rows(base, window_columns, scenario):
-    """
-    Drops the rows with NaN in any of the given window columns, so each
-    scenario loses only the rows it cannot use.
+    Drops the rows with NaN in any window column, once, so both scenarios
+    use the same rows.
     """
 
     rows_before = len(base)
 
     complete_base = base.dropna(
-        subset=window_columns
+        subset=history_columns(categorization)
     ).reset_index(drop=True)
 
     logger.info(
-        f'[{scenario}] Removal of rows with incomplete history - '
-        f'before: {rows_before} | '
+        f'Removal of rows with incomplete history - before: {rows_before} | '
         f'removed: {rows_before - len(complete_base)} | '
         f'after: {len(complete_base)}'
     )
@@ -112,13 +96,11 @@ def encode_context_features(base):
     )
 
 
-def build_scenario_data(base_encoded, categorization):
+def build_scenario_features(base_encoded, categorization):
     """
-    Returns, for each scenario, its feature matrix X and target y:
-    'completo' (all 100 windows) and 'sem_indisciplina' (performance
-    windows only), both with the league and weekday one-hot columns.
-    Each scenario first drops the rows with NaN in its own window
-    columns, so X and y of one scenario share the same rows.
+    Returns the feature matrix of each scenario: 'completo' (all 100
+    windows) and 'sem_indisciplina' (performance windows only), both with
+    the league and weekday one-hot columns.
     """
 
     context_columns = [
@@ -127,33 +109,24 @@ def build_scenario_data(base_encoded, categorization):
         if column.startswith(tuple(f'{name}_' for name in CONTEXT_COLUMNS))
     ]
 
-    scenarios = {}
-
-    for scenario, window_columns in (
-        scenario_window_columns(categorization).items()
-    ):
-
-        complete_base = remove_incomplete_rows(
-            base_encoded, window_columns, scenario
+    scenario_columns = {
+        'completo': history_columns(categorization) + context_columns,
+        'sem_indisciplina': (
+            categorization['performance_style_windows'] + context_columns
         )
+    }
 
-        X = complete_base[window_columns + context_columns].copy()
-        y = complete_base['result_encoded']
-
-        if not X.index.equals(y.index):
-            raise ValueError(f'Row order of {scenario} differs from y.')
-
-        scenarios[scenario] = (X, y)
-
-    return scenarios
+    return {
+        scenario: base_encoded[columns].copy()
+        for scenario, columns in scenario_columns.items()
+    }
 
 
 # MAIN FUNCTION
 def prepare_modeling_data():
     """
-    Runs the preparation steps in order and returns a dict
-    {scenario: (X, y)}. X and y of one scenario share the same rows, but
-    the two scenarios may have different rows.
+    Runs the preparation steps in order and returns y (result_encoded)
+    and X_scenarios, all with the same rows in the same order.
     """
 
     base, categorization = load_final_base()
@@ -163,12 +136,18 @@ def prepare_modeling_data():
         f"{base['result'].value_counts().to_dict()}"
     )
 
-    # Encoded once on the whole base, so both scenarios get the same
-    # one-hot columns
+    base = remove_incomplete_rows(base, categorization)
     base = encode_target(base)
     base = encode_context_features(base)
 
-    return build_scenario_data(base, categorization)
+    X_scenarios = build_scenario_features(base, categorization)
+    y = base['result_encoded']
+
+    for scenario, features in X_scenarios.items():
+        if not features.index.equals(y.index):
+            raise ValueError(f'Row order of {scenario} differs from y.')
+
+    return y, X_scenarios
 
 
 # RUN ON ITS OWN
@@ -179,20 +158,17 @@ if __name__ == '__main__':
         format=LOG_FORMAT
     )
 
-    scenarios = prepare_modeling_data()
+    y, X_scenarios = prepare_modeling_data()
 
-    logger.info('MODELING DATA SUMMARY')
+    logger.info(f'MODELING DATA SUMMARY - final rows: {len(y)}')
 
-    for scenario, (X, y) in scenarios.items():
+    for scenario, features in X_scenarios.items():
+        logger.info(f'Scenario {scenario}: {features.shape[1]} columns')
 
-        logger.info(
-            f'Scenario {scenario}: {len(y)} rows | {X.shape[1]} columns'
+    logger.info(
+        'Class counts in y: '
+        + ' | '.join(
+            f'{label} ({code}): {int((y == code).sum())}'
+            for label, code in TARGET_ENCODING.items()
         )
-
-        logger.info(
-            f'[{scenario}] Class counts in y: '
-            + ' | '.join(
-                f'{label} ({code}): {int((y == code).sum())}'
-                for label, code in TARGET_ENCODING.items()
-            )
-        )
+    )
