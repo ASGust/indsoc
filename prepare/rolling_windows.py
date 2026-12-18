@@ -2,7 +2,10 @@
 #
 # Step 5: computes each team's averages over its previous matches: 3 to 7
 # for the performance statistics and 15 to 35 (five times as many) for the
-# disciplinary ones.
+# disciplinary ones. The window sizes are parameters of the functions below;
+# these are their defaults, used by the factor pipeline (main.py).
+# scripts/build_feature_selection_base.py calls the same functions with
+# other sizes and its own output files.
 # Step 6: keeps the 108 modeling columns (identification, pre-match date
 # attributes and the 100 rolling windows). No row is removed; the window
 # NaN values are left for the experiments step.
@@ -54,13 +57,11 @@ IDENTIFICATION_COLUMNS = [
     'month'
 ]
 
-# Window sizes, paired by position into 5 window levels: each disciplinary
-# window is five times the performance window of the same level (3 -> 15,
-# ..., 7 -> 35)
+# Default window sizes (factor 5: each disciplinary size is five times the
+# performance size in the same position). Each group goes through its own
+# list, so the two lists may have different lengths.
 PERFORMANCE_WINDOW_SIZES = [3, 4, 5, 6, 7]
 DISCIPLINARY_WINDOW_SIZES = [15, 20, 25, 30, 35]
-
-WINDOW_LEVELS = range(len(PERFORMANCE_WINDOW_SIZES))
 
 DISCIPLINARY_STATISTICS = [
     'indiscipline',
@@ -127,47 +128,94 @@ def window_column(statistic, window_size):
     return f'{statistic}_avg_last{window_size}'
 
 
-def window_sizes_for(statistic):
+def window_groups(performance_sizes, disciplinary_sizes):
+    """
+    Returns (group name, statistics, window sizes) for the performance and
+    the disciplinary statistics.
+    """
+
+    return [
+        ('performance', PERFORMANCE_STATISTICS, performance_sizes),
+        ('disciplinary', DISCIPLINARY_STATISTICS, disciplinary_sizes)
+    ]
+
+
+def window_sizes_for(statistic, performance_sizes, disciplinary_sizes):
     """Returns the window sizes of a disciplinary or performance statistic."""
 
     if statistic in DISCIPLINARY_STATISTICS:
-        return DISCIPLINARY_WINDOW_SIZES
+        return disciplinary_sizes
 
-    return PERFORMANCE_WINDOW_SIZES
+    return performance_sizes
 
 
-def level_columns(level):
+def describe_sizes(sizes):
+    """Short description of a list of window sizes (e.g. '5 sizes, 3 to 7')."""
+
+    return f'{len(sizes)} sizes, {min(sizes)} to {max(sizes)}'
+
+
+def window_columns(
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+):
     """
-    Lists the window columns of one window level, one per statistic
-    (level 0: points_avg_last3, indiscipline_avg_last15, ...).
-    """
-
-    return [
-        window_column(statistic, window_sizes_for(statistic)[level])
-        for statistic in WINDOW_STATISTICS
-    ]
-
-
-def level_label(level):
-    """Names a window level by its two sizes (e.g. last3/last15)."""
-
-    return (
-        f'last{PERFORMANCE_WINDOW_SIZES[level]}/'
-        f'last{DISCIPLINARY_WINDOW_SIZES[level]}'
-    )
-
-
-def window_columns():
-    """
-    Lists the window columns by window level, then statistic
-    (points_avg_last3, indiscipline_avg_last15, ..., corners_avg_last7).
+    Lists the window columns, each statistic with its own group's sizes.
+    Order: position in the size list, then statistic (points_avg_last3,
+    indiscipline_avg_last15, ..., corners_avg_last7). The position only
+    sets the column order, it does not pair the sizes: with lists of the
+    same length this is the order the factor bases always had, and past
+    the end of the shorter list only the longer group's statistics remain.
     """
 
-    return [
-        column
-        for level in WINDOW_LEVELS
-        for column in level_columns(level)
-    ]
+    columns = []
+
+    positions = max(len(performance_sizes), len(disciplinary_sizes))
+
+    for position in range(positions):
+
+        for statistic in WINDOW_STATISTICS:
+
+            sizes = window_sizes_for(
+                statistic, performance_sizes, disciplinary_sizes
+            )
+
+            if position < len(sizes):
+                columns.append(window_column(statistic, sizes[position]))
+
+    return columns
+
+
+def rows_with_nan_per_window(base, performance_sizes, disciplinary_sizes):
+    """
+    For each group and window size, flags the rows with NaN in any of that
+    window's columns (both sides, all statistics of the group). Columns are
+    picked by group and size, not by suffix: the same size can belong to
+    both groups (e.g. last3), and a suffix alone would mix them.
+    Returns a list of (label, rows_with_nan), e.g. label
+    'disciplinary last15'.
+    """
+
+    windows = []
+
+    for group, statistics, sizes in window_groups(
+        performance_sizes, disciplinary_sizes
+    ):
+
+        for window_size in sizes:
+
+            size_columns = [
+                f'{side}_{window_column(statistic, window_size)}'
+                for side in HISTORY_SOURCE_COLUMNS
+                for statistic in statistics
+            ]
+
+            windows.append((
+                f'{group} last{window_size}',
+                base[size_columns].isna().any(axis=1)
+            ))
+
+    return windows
 
 
 def build_team_history(base):
@@ -207,23 +255,24 @@ def build_team_history(base):
     ]
 
 
-def calculate_rolling_averages(team_history):
+def calculate_rolling_averages(
+    team_history,
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+):
     """
     Adds each team's averages of its previous N matches (shift(1) excludes
     the current one); NaN while the team has fewer than N matches. N comes
-    from PERFORMANCE_WINDOW_SIZES or DISCIPLINARY_WINDOW_SIZES.
+    from performance_sizes or disciplinary_sizes, each group with its own.
     """
 
     history_with_averages = team_history.sort_values(
         ['team', 'date', 'match_id']
     ).reset_index(drop=True)
 
-    statistic_groups = [
-        (PERFORMANCE_STATISTICS, PERFORMANCE_WINDOW_SIZES),
-        (DISCIPLINARY_STATISTICS, DISCIPLINARY_WINDOW_SIZES)
-    ]
-
-    for statistics, window_sizes in statistic_groups:
+    for _, statistics, window_sizes in window_groups(
+        performance_sizes, disciplinary_sizes
+    ):
 
         team_groups = history_with_averages.groupby('team')[statistics]
 
@@ -246,7 +295,12 @@ def calculate_rolling_averages(team_history):
     return history_with_averages
 
 
-def merge_history_into_base(base, history_with_averages):
+def merge_history_into_base(
+    base,
+    history_with_averages,
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+):
     """
     Adds the averages back to the match base, prefixed home_/away_ and
     joined by match id and side.
@@ -255,7 +309,7 @@ def merge_history_into_base(base, history_with_averages):
     result_base = base.copy()
     result_base['_match_id'] = result_base.index
 
-    average_columns = window_columns()
+    average_columns = window_columns(performance_sizes, disciplinary_sizes)
 
     for side in HISTORY_SOURCE_COLUMNS:
 
@@ -320,23 +374,21 @@ def check_data_leakage(base, team_history, sample_size=3):
             )
 
 
-def build_missing_report(base):
+def build_missing_report(
+    base,
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+):
     """
-    Counts, per window level, the rows with NaN and the teams affected.
-    Rows are neither removed nor filled.
+    Counts, per group and window size, the rows with NaN and the teams
+    affected. Rows are neither removed nor filled.
     """
 
     report = {}
 
-    for level in WINDOW_LEVELS:
-
-        size_columns = [
-            f'{side}_{column}'
-            for side in HISTORY_SOURCE_COLUMNS
-            for column in level_columns(level)
-        ]
-
-        rows_with_nan = base[size_columns].isna().any(axis=1)
+    for label, rows_with_nan in rows_with_nan_per_window(
+        base, performance_sizes, disciplinary_sizes
+    ):
 
         # Both home and away teams of the affected rows
         affected_teams = (
@@ -344,13 +396,13 @@ def build_missing_report(base):
             | set(base.loc[rows_with_nan, 'away_team'])
         )
 
-        report[level_label(level)] = {
+        report[label] = {
             'rows_with_nan': int(rows_with_nan.sum()),
             'distinct_teams_affected': len(affected_teams)
         }
 
         logger.info(
-            f'Window {level_label(level)}: '
+            f'Window {label}: '
             f'{int(rows_with_nan.sum())} row(s) with NaN | '
             f'{len(affected_teams)} distinct team(s) affected'
         )
@@ -358,7 +410,20 @@ def build_missing_report(base):
     return report
 
 
-def build_column_categorization(base):
+def window_sort_key(column):
+    """
+    Sorts window columns by name, then by window size as a number, so
+    last2 comes before last10 (a plain string sort would not). Only used
+    with numeric_order=True: the factor bases keep the plain string sort,
+    since the experiments take their column order from the categorization.
+    """
+
+    prefix, window_size = column.rsplit('_avg_last', 1)
+
+    return prefix, int(window_size)
+
+
+def build_column_categorization(base, window_sizes=None, numeric_order=False):
     """
     Splits the base columns into five groups:
     1. identification
@@ -367,6 +432,10 @@ def build_column_categorization(base):
     4. disciplinary windows
     5. performance windows
     Used to build feature sets with and without indiscipline attributes.
+    If window_sizes is given ({'performance': [...], 'disciplinary': [...]}),
+    it is saved too, under the 'window_sizes' key. numeric_order=True
+    sorts the window columns by size as a number (window_sort_key);
+    otherwise by plain string, as the factor bases always were.
     """
 
     identification = [
@@ -439,33 +508,55 @@ def build_column_categorization(base):
         and has_statistic(column, PERFORMANCE_STATISTICS)
     ]
 
-    return {
+    sort_key = window_sort_key if numeric_order else None
+
+    categorization = {
         'identification': identification,
         'pre_match_date_attributes': pre_match_date_attributes,
         'current_match_attributes_DO_NOT_USE_IN_PREDICTIVE_MODEL':
             derived_attributes + raw_statistics,
-        'disciplinary_windows': sorted(disciplinary_windows),
-        'performance_style_windows': sorted(performance_style_windows)
+        'disciplinary_windows': sorted(disciplinary_windows, key=sort_key),
+        'performance_style_windows': sorted(
+            performance_style_windows, key=sort_key
+        )
     }
 
+    if window_sizes is not None:
+        categorization['window_sizes'] = window_sizes
 
-def save_column_categorization(categorization):
+    return categorization
+
+
+def save_column_categorization(
+    categorization,
+    categorization_file=CATEGORIZATION_FILE
+):
     """Saves the column categorization as JSON and returns its path."""
 
-    CATEGORIZATION_FILE.parent.mkdir(parents=True, exist_ok=True)
+    categorization_file.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(CATEGORIZATION_FILE, 'w', encoding='utf-8') as file:
+    with open(categorization_file, 'w', encoding='utf-8') as file:
         json.dump(categorization, file, ensure_ascii=False, indent=4)
 
-    return CATEGORIZATION_FILE
+    return categorization_file
 
 
 # MAIN FUNCTION
-def calculate_rolling_windows(base_with_attributes):
+def calculate_rolling_windows(
+    base_with_attributes,
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    categorization_file=CATEGORIZATION_FILE,
+    save_window_sizes=False,
+    numeric_order=False
+):
     """
-    Runs Step 5: adds the performance (3 to 7) and disciplinary (15 to 35)
-    match windows, checks for leakage and missing values, saves the column
-    categorization and returns the base.
+    Runs Step 5: adds the performance and disciplinary match windows
+    (by default 3 to 7 and 15 to 35), checks for leakage and missing
+    values, saves the column categorization to categorization_file and
+    returns the base. save_window_sizes=True also saves the sizes used in
+    the categorization ('window_sizes' key); numeric_order=True sorts its
+    window columns by size as a number (see build_column_categorization).
     """
 
     logger.info('STEP 5 - ROLLING WINDOWS OF HISTORICAL PERFORMANCE')
@@ -481,26 +572,40 @@ def calculate_rolling_windows(base_with_attributes):
             'The history does not have exactly two rows per match.'
         )
 
-    history_with_averages = calculate_rolling_averages(team_history)
+    history_with_averages = calculate_rolling_averages(
+        team_history, performance_sizes, disciplinary_sizes
+    )
 
     logger.info(
-        'Historical averages computed: 3 to 7 matches (performance) and '
-        '15 to 35 matches (disciplinary).'
+        f'Historical averages computed: performance '
+        f'({describe_sizes(performance_sizes)}) and disciplinary '
+        f'({describe_sizes(disciplinary_sizes)}).'
     )
 
     final_base = merge_history_into_base(
         base_with_attributes,
-        history_with_averages
+        history_with_averages,
+        performance_sizes,
+        disciplinary_sizes
     )
 
     logger.info('Historical averages added to the original base.')
 
     check_data_leakage(base_with_attributes, team_history)
 
-    build_missing_report(final_base)
+    build_missing_report(final_base, performance_sizes, disciplinary_sizes)
+
+    window_sizes = None
+
+    if save_window_sizes:
+        window_sizes = {
+            'performance': list(performance_sizes),
+            'disciplinary': list(disciplinary_sizes)
+        }
 
     categorization_path = save_column_categorization(
-        build_column_categorization(final_base)
+        build_column_categorization(final_base, window_sizes, numeric_order),
+        categorization_file
     )
 
     logger.info(f'Column categorization saved to: {categorization_path}')
@@ -509,16 +614,19 @@ def calculate_rolling_windows(base_with_attributes):
 
 
 # STEP 6 - FINAL COLUMN SELECTION
-def list_window_columns():
+def list_window_columns(
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+):
     """
-    Lists the 100 window columns in the attributes base order: side, then
-    window level, then statistic.
+    Lists the window columns (100 with the default sizes) in the
+    attributes base order: side, then the window_columns order.
     """
 
     return [
         f'{side}_{column}'
         for side in HISTORY_SOURCE_COLUMNS
-        for column in window_columns()
+        for column in window_columns(performance_sizes, disciplinary_sizes)
     ]
 
 
@@ -541,10 +649,15 @@ def check_columns_present(base, columns):
         )
 
 
-def report_window_nan(base, window_columns):
+def report_window_nan(
+    base,
+    window_columns,
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+):
     """
-    Logs the NaN count per window column and the rows with NaN per window
-    level, and returns the per-column counts.
+    Logs the NaN count per window column and the rows with NaN per group
+    and window size, and returns the per-column counts.
     """
 
     nan_per_column = base[window_columns].isna().sum()
@@ -557,32 +670,31 @@ def report_window_nan(base, window_columns):
         )
     )
 
-    # Columns are picked by level, not by suffix: with other window
-    # factors, the same size can be both a performance and a
-    # disciplinary size, so a suffix alone would mix the two levels
-    for level in WINDOW_LEVELS:
-
-        size_columns = [
-            f'{side}_{column}'
-            for side in HISTORY_SOURCE_COLUMNS
-            for column in level_columns(level)
-        ]
-
-        rows_with_nan = int(base[size_columns].isna().any(axis=1).sum())
+    for label, rows_with_nan in rows_with_nan_per_window(
+        base, performance_sizes, disciplinary_sizes
+    ):
 
         logger.info(
-            f'Window {level_label(level)}: {rows_with_nan} row(s) with NaN'
+            f'Window {label}: {int(rows_with_nan.sum())} row(s) with NaN'
         )
 
     return nan_per_column
 
 
-def select_final_columns(attributes_base):
-    """Runs Step 6: selects the final columns, saves them and returns them."""
+def select_final_columns(
+    attributes_base,
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    output_file=FINAL_BASE_FILE
+):
+    """
+    Runs Step 6: selects the final columns, saves them to output_file and
+    returns them. The window sizes must be the ones used in Step 5.
+    """
 
     logger.info('STEP 6 - FINAL COLUMN SELECTION')
 
-    window_columns = list_window_columns()
+    window_columns = list_window_columns(performance_sizes, disciplinary_sizes)
     final_columns = IDENTIFICATION_COLUMNS + window_columns
 
     check_columns_present(attributes_base, final_columns)
@@ -594,18 +706,20 @@ def select_final_columns(attributes_base):
     for position, column in enumerate(final_columns, start=1):
         print(f'{position:>3}. {column}')
 
-    report_window_nan(final_base, window_columns)
+    report_window_nan(
+        final_base, window_columns, performance_sizes, disciplinary_sizes
+    )
 
-    FINAL_BASE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    output_file.parent.mkdir(parents=True, exist_ok=True)
 
-    final_base.to_csv(FINAL_BASE_FILE, index=False, encoding='utf-8-sig')
+    final_base.to_csv(output_file, index=False, encoding='utf-8-sig')
 
     logger.info(
         f'STEP 6 COMPLETED - final base shape: {len(final_base)} rows x '
         f'{len(final_base.columns)} columns'
     )
 
-    logger.info(f'Final base saved to: {FINAL_BASE_FILE}')
+    logger.info(f'Final base saved to: {output_file}')
 
     return final_base
 

@@ -78,6 +78,8 @@ indsoc/
 │   ├── availability.py
 │   ├── derived_attributes.py
 │   └── rolling_windows.py           # Etapas 5 e 6
+├── scripts/
+│   └── build_feature_selection_base.py   # base para seleção de atributos
 ├── data/                            # criada automaticamente pelo código
 │   ├── raw/                         # CSVs originais baixados da fonte
 │   └── processed/
@@ -112,6 +114,22 @@ indsoc/
    ```
    (nesse caso, a etapa lê a base já processada em
    `data/processed/`, sem precisar rodar as etapas anteriores).
+
+### Base para seleção de atributos
+Base separada da `final_base.csv`, com as janelas de desempenho de 3 a 7
+e as janelas disciplinares de 1 a 38 (um tamanho por vez). Usa as mesmas
+funções das Etapas 4 a 6, com outros tamanhos de janela, e grava em
+arquivos próprios, sem alterar os arquivos do pipeline de fatores:
+```
+python scripts/build_feature_selection_base.py
+```
+- Entrada: `data/processed/clean_base.csv` (Etapa 3).
+- Saídas: `data/processed/feature_selection_base.csv` e
+  `results/tables/feature_selection_column_categorization.json` (com a
+  chave `window_sizes`, que lista os tamanhos usados).
+
+É um script próprio, e não uma etapa do `main.py`, para que o
+`main.py` continue gerando apenas os arquivos do pipeline de fatores.
 
 ## Tecnologias
 - Python

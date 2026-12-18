@@ -10,10 +10,17 @@ CLEAN_BASE_FILE = PROCESSED_DATA_DIR / 'clean_base.csv'
 ATTRIBUTES_BASE_FILE = PROCESSED_DATA_DIR / 'attributes_base.csv'
 FINAL_BASE_FILE = PROCESSED_DATA_DIR / 'final_base.csv'
 
+# Feature selection base (scripts/build_feature_selection_base.py), kept
+# apart from the factor pipeline files above
+FEATURE_SELECTION_BASE_FILE = PROCESSED_DATA_DIR / 'feature_selection_base.csv'
+
 # Results directories and files
 RESULTS_TABLES_DIR = Path('results/tables')
 AVAILABILITY_REPORT_FILE = RESULTS_TABLES_DIR / 'availability_report.txt'
 CATEGORIZATION_FILE = RESULTS_TABLES_DIR / 'column_categorization.json'
+FEATURE_SELECTION_CATEGORIZATION_FILE = (
+    RESULTS_TABLES_DIR / 'feature_selection_column_categorization.json'
+)
 
 # Evaluation metrics shared by the experiments scripts
 METRICS = ['accuracy', 'precision_macro', 'recall_macro', 'f1_macro', 'mcc']
