@@ -5,9 +5,10 @@
 # each group on its own, with pure noise columns as a relevance cutoff.
 #
 # Steps:
-# 1. Drops the rows with NaN in any of the 364 window columns, once
-#    (same joint removal as the factor pipeline).
-# 2. X = window columns + league and weekday one-hot + N_NOISE columns of
+# 1. Drops the rows with NaN in any of the ranked columns (364 windows in
+#    the feature selection base), once (same joint removal as the factor
+#    pipeline).
+# 2. X = ranked columns + league and weekday one-hot + N_NOISE columns of
 #    pure Gaussian noise; y = result, with the TARGET_ENCODING of
 #    experiments/data_preparation.py.
 # 3. For each of 5 stratified folds, fits a RandomForestClassifier on the
@@ -25,15 +26,26 @@
 # - per statistic: the mean importance of the block with all the noise
 #   columns permuted together
 #
-# Block of a statistic: all its windows of BOTH sides (home and away)
-# permuted together, with the same row permutation for every column
-# (e.g. fouls = home_fouls_avg_last1..38 + away_fouls_avg_last1..38, 76
-# columns; shots = home/away_shots_avg_last3..7, 10 columns). The
-# permutation breaks the link with the result but keeps the relation
-# between the windows and between the sides. Blocks of the same group
-# have the same size; across groups they do not (76 vs 10 columns).
+# Block of a statistic: all its ranked columns of BOTH sides (home and
+# away) permuted together, with the same row permutation for every
+# column. The permutation breaks the link with the result but keeps the
+# relation between the columns and between the sides. Blocks of the same
+# group have the same size; across groups they do not. Block sizes:
+# - feature selection base (general averages only): fouls =
+#   home/away_fouls_avg_last1..38, 76 columns; shots =
+#   home/away_shots_avg_last3..7, 10 columns
+# - enriched base (general and venue averages and standard deviations,
+#   plus the season totals): 226 columns per disciplinary statistic, 42
+#   per performance statistic, and 2 in season_context
 #
-# The context columns enter the model but not the ranking.
+# Ranked columns: the windows of every metric and perspective (_avg_last,
+# _std_last; general, ashome, asaway) and, if the base has them, the
+# season totals (_season_sum), all in the block of their statistic, and
+# home/away_season_matches, ranked in a group and a block of their own
+# (season_context). A group with no column in the base is skipped.
+#
+# The context columns (league and weekday) enter the model but not the
+# ranking.
 #
 # Input:
 # data/processed/feature_selection_base.csv
@@ -91,11 +103,16 @@ N_REPEATS = 5
 SCORING = 'f1_macro'
 TOP_N = 15
 
-# Ranking group -> categorization key
+# Ranking group -> categorization keys (the season totals and
+# season_matches keys exist only in the enriched base)
 GROUPS = {
-    'performance': 'performance_style_windows',
-    'disciplinary': 'disciplinary_windows'
+    'performance': ['performance_style_windows', 'performance_season_totals'],
+    'disciplinary': ['disciplinary_windows', 'disciplinary_season_totals'],
+    'season_context': ['season_matches']
 }
+
+# Group whose columns form one block of their own, not one per statistic
+SEASON_CONTEXT_GROUP = 'season_context'
 
 NOISE_BLOCK = 'noise'
 
@@ -112,17 +129,51 @@ def load_base():
 
 
 def statistic_name(feature):
-    """Returns the statistic of a window column (home_fouls_avg_last5 ->
-    fouls)."""
+    """
+    Returns the statistic of a ranked column (home_fouls_avg_last5,
+    home_fouls_ashome_std_last5, home_fouls_season_sum -> fouls).
+    """
 
-    return re.sub(r'_avg_last\d+$', '', re.sub(r'^(home|away)_', '', feature))
+    return re.sub(
+        r'(_(ashome|asaway))?_(avg|std)_last\d+$|_season_sum$',
+        '',
+        re.sub(r'^(home|away)_', '', feature)
+    )
+
+
+def block_name(feature, group):
+    """Returns the block of a ranked column: its statistic, or the group
+    itself for season_context."""
+
+    if group == SEASON_CONTEXT_GROUP:
+        return group
+
+    return statistic_name(feature)
+
+
+def group_columns(categorization, group):
+    """Returns the ranked columns of a group."""
+
+    return [
+        column
+        for key in GROUPS[group]
+        for column in categorization.get(key, [])
+    ]
+
+
+def active_groups(categorization):
+    """Returns the groups with at least one column in the base."""
+
+    return [
+        group for group in GROUPS if group_columns(categorization, group)
+    ]
 
 
 def build_model_data(base, window_columns):
     """
-    Drops the rows with NaN in any window column and returns X (window
-    columns + context one-hot + noise columns), y (result_encoded) and
-    the names of the noise columns.
+    Drops the rows with NaN in any ranked column and returns X (ranked
+    columns + context one-hot + noise columns), y (result_encoded) and the
+    names of the noise columns.
     """
 
     rows_before = len(base)
@@ -153,7 +204,7 @@ def build_model_data(base, window_columns):
 
     logger.info(
         f'X: {X.shape[0]} rows x {X.shape[1]} columns '
-        f'({len(window_columns)} windows + {len(context_columns)} context '
+        f'({len(window_columns)} ranked + {len(context_columns)} context '
         f'+ {len(noise_columns)} noise)'
     )
     logger.info(
@@ -164,14 +215,14 @@ def build_model_data(base, window_columns):
 
 
 def build_blocks(categorization, noise_columns):
-    """Returns statistic -> window columns of both sides, plus the noise
+    """Returns block -> ranked columns of both sides, plus the noise
     block."""
 
     blocks = {}
 
-    for key in GROUPS.values():
-        for feature in categorization[key]:
-            blocks.setdefault(statistic_name(feature), []).append(feature)
+    for group in active_groups(categorization):
+        for feature in group_columns(categorization, group):
+            blocks.setdefault(block_name(feature, group), []).append(feature)
 
     blocks[NOISE_BLOCK] = noise_columns
 
@@ -321,8 +372,14 @@ def rank_features(importances, categorization, noise_columns):
 
     return pd.concat(
         [
-            rank_table(summary, categorization[key], group, 'feature', cutoff)
-            for group, key in GROUPS.items()
+            rank_table(
+                summary,
+                group_columns(categorization, group),
+                group,
+                'feature',
+                cutoff
+            )
+            for group in active_groups(categorization)
         ],
         ignore_index=True
     )
@@ -342,9 +399,10 @@ def rank_statistics(importances, categorization, blocks):
 
     tables = []
 
-    for group, key in GROUPS.items():
+    for group in active_groups(categorization):
         statistics = list(dict.fromkeys(
-            statistic_name(feature) for feature in categorization[key]
+            block_name(feature, group)
+            for feature in group_columns(categorization, group)
         ))
         tables.append(
             rank_table(summary, statistics, group, 'statistic', cutoff)
@@ -356,7 +414,7 @@ def rank_statistics(importances, categorization, blocks):
 def print_top(ranking, title):
     """Prints the top TOP_N rows of each group."""
 
-    for group in GROUPS:
+    for group in ranking['group'].unique():
         print('\n' + '=' * 79)
         print(f'TOP {TOP_N} - {group} - {title} (mean and std over '
               f'{N_FOLDS} folds)')
@@ -378,7 +436,9 @@ def rank_attributes():
     base, categorization = load_base()
 
     window_columns = [
-        column for key in GROUPS.values() for column in categorization[key]
+        column
+        for group in active_groups(categorization)
+        for column in group_columns(categorization, group)
     ]
 
     X, y, noise_columns = build_model_data(base, window_columns)

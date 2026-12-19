@@ -24,6 +24,7 @@
 # data/processed/final_base.csv (Step 6)
 import json
 import logging
+import re
 import sys
 import pandas as pd
 from pathlib import Path
@@ -124,8 +125,67 @@ HISTORY_SOURCE_COLUMNS = {
 }
 
 
-def window_column(statistic, window_size):
-    return f'{statistic}_avg_last{window_size}'
+# OPTIONAL ATTRIBUTES (all off by default, so the factor pipeline does not
+# change; turned on by scripts/build_enriched_feature_selection_base.py)
+# - standard deviation of each window, next to its average
+# - venue windows: the home side's previous matches as home team only, and
+#   the away side's previous matches as away team only
+# - season totals: sum of each statistic over the team's earlier matches
+#   of the current season, plus the number of those matches
+
+# Rolling metrics: column token -> pandas rolling method
+ROLLING_METRICS = {
+    'avg': 'mean',
+    'std': 'std'
+}
+
+# Smallest window with a standard deviation. The sample standard deviation
+# (ddof=1) of a single match is undefined (always NaN), and with ddof=0 it
+# would always be 0, so a window of size 1 gets only its average
+MIN_STD_WINDOW_SIZE = 2
+
+# Perspective name of the venue windows in the team history; in the match
+# base it becomes 'ashome' (home side) or 'asaway' (away side)
+VENUE_PERSPECTIVE = 'venue'
+
+SEASON_MATCHES_COLUMN = 'season_matches'
+
+# Window column suffix: metric and size (e.g. _avg_last5, _std_last5)
+WINDOW_SUFFIX_PATTERN = re.compile(r'_(avg|std)_last(\d+)$')
+
+
+def window_column(statistic, window_size, metric='avg', perspective=None):
+    """
+    Window column name in the team history: statistic, perspective (venue
+    windows only), metric and size (e.g. fouls_avg_last5,
+    fouls_venue_std_last5).
+    """
+
+    perspective_part = f'{perspective}_' if perspective else ''
+
+    return f'{statistic}_{perspective_part}{metric}_last{window_size}'
+
+
+def season_sum_column(statistic):
+    return f'{statistic}_season_sum'
+
+
+def side_column(side, column):
+    """
+    Match base name of a team history column: side prefix, and the venue
+    perspective named after the side (fouls_venue_avg_last5 ->
+    home_fouls_ashome_avg_last5 or away_fouls_asaway_avg_last5).
+    """
+
+    return f'{side}_' + column.replace(
+        f'_{VENUE_PERSPECTIVE}_', f'_as{side}_'
+    )
+
+
+def std_window_sizes(sizes):
+    """Returns the window sizes that also get a standard deviation."""
+
+    return [size for size in sizes if size >= MIN_STD_WINDOW_SIZE]
 
 
 def window_groups(performance_sizes, disciplinary_sizes):
@@ -182,6 +242,63 @@ def window_columns(
 
             if position < len(sizes):
                 columns.append(window_column(statistic, sizes[position]))
+
+    return columns
+
+
+def extra_history_columns(
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    include_std=False,
+    venue_sizes=None,
+    include_season_totals=False
+):
+    """
+    Lists the optional team history columns (empty with the defaults):
+    standard deviations of the general windows (include_std), venue
+    windows (venue_sizes, {'performance': [...], 'disciplinary': [...]};
+    average, plus standard deviation if include_std) and season totals
+    (include_season_totals).
+    """
+
+    columns = []
+
+    if include_std:
+        for _, statistics, sizes in window_groups(
+            performance_sizes, disciplinary_sizes
+        ):
+            for window_size in std_window_sizes(sizes):
+                columns += [
+                    window_column(statistic, window_size, 'std')
+                    for statistic in statistics
+                ]
+
+    if venue_sizes is not None:
+
+        metrics = ['avg', 'std'] if include_std else ['avg']
+
+        for _, statistics, sizes in window_groups(
+            venue_sizes['performance'], venue_sizes['disciplinary']
+        ):
+            for metric in metrics:
+
+                metric_sizes = (
+                    std_window_sizes(sizes) if metric == 'std' else sizes
+                )
+
+                for window_size in metric_sizes:
+                    columns += [
+                        window_column(
+                            statistic, window_size, metric, VENUE_PERSPECTIVE
+                        )
+                        for statistic in statistics
+                    ]
+
+    if include_season_totals:
+        columns += [
+            season_sum_column(statistic) for statistic in WINDOW_STATISTICS
+        ]
+        columns.append(SEASON_MATCHES_COLUMN)
 
     return columns
 
@@ -255,15 +372,133 @@ def build_team_history(base):
     ]
 
 
+def rolling_metric(
+    team_history,
+    group_keys,
+    statistics,
+    window_size,
+    metric,
+    perspective=None
+):
+    """
+    Returns a metric ('avg' or 'std') of each statistic over the previous
+    window_size rows of the same group (shift(1) excludes the current
+    row); NaN while the group has fewer than window_size earlier rows.
+    team_history must be sorted by team, date and match id.
+    """
+
+    method = ROLLING_METRICS[metric]
+
+    values = team_history.groupby(group_keys)[statistics].transform(
+        lambda series: getattr(
+            series.shift(1).rolling(
+                window=window_size,
+                min_periods=window_size
+            ),
+            method
+        )()
+    )
+
+    values.columns = [
+        window_column(statistic, window_size, metric, perspective)
+        for statistic in values.columns
+    ]
+
+    return values
+
+
+def calculate_optional_attributes(
+    team_history,
+    performance_sizes=PERFORMANCE_WINDOW_SIZES,
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    include_std=False,
+    venue_sizes=None,
+    include_season_totals=False
+):
+    """
+    Returns the optional attributes (see extra_history_columns) as a frame
+    aligned with team_history (sorted by team, date and match id). Every
+    one uses only the team's earlier matches:
+    - general std: previous N matches of the team (as the averages)
+    - venue windows: grouped by team and side, so a row only sees the
+      team's previous matches with the same side (home rows: earlier home
+      matches; away rows: earlier away matches)
+    - season totals: grouped by team and season, shift(1) then cumulative
+      sum, so the current match is left out and the sum restarts at 0 in
+      each new season; season_matches counts those earlier matches
+    """
+
+    blocks = []
+
+    if include_std:
+        for _, statistics, sizes in window_groups(
+            performance_sizes, disciplinary_sizes
+        ):
+            for window_size in std_window_sizes(sizes):
+                blocks.append(rolling_metric(
+                    team_history, ['team'], statistics, window_size, 'std'
+                ))
+
+    if venue_sizes is not None:
+
+        metrics = ['avg', 'std'] if include_std else ['avg']
+
+        for _, statistics, sizes in window_groups(
+            venue_sizes['performance'], venue_sizes['disciplinary']
+        ):
+            for metric in metrics:
+
+                metric_sizes = (
+                    std_window_sizes(sizes) if metric == 'std' else sizes
+                )
+
+                for window_size in metric_sizes:
+                    blocks.append(rolling_metric(
+                        team_history,
+                        ['team', 'side'],
+                        statistics,
+                        window_size,
+                        metric,
+                        VENUE_PERSPECTIVE
+                    ))
+
+    if include_season_totals:
+
+        season_groups = team_history.groupby(['team', 'season'])
+
+        # fill_value=0: nothing accumulated before the first match
+        season_sums = season_groups[WINDOW_STATISTICS].transform(
+            lambda series: series.shift(1, fill_value=0).cumsum()
+        )
+        season_sums.columns = [
+            season_sum_column(statistic) for statistic in season_sums.columns
+        ]
+
+        blocks.append(season_sums)
+        blocks.append(
+            season_groups.cumcount().rename(SEASON_MATCHES_COLUMN).to_frame()
+        )
+
+    if not blocks:
+        return pd.DataFrame(index=team_history.index)
+
+    return pd.concat(blocks, axis=1)
+
+
 def calculate_rolling_averages(
     team_history,
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
-    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    include_std=False,
+    venue_sizes=None,
+    include_season_totals=False
 ):
     """
     Adds each team's averages of its previous N matches (shift(1) excludes
     the current one); NaN while the team has fewer than N matches. N comes
     from performance_sizes or disciplinary_sizes, each group with its own.
+    include_std, venue_sizes and include_season_totals add the optional
+    attributes (see calculate_optional_attributes); all off by default.
     """
 
     history_with_averages = team_history.sort_values(
@@ -292,6 +527,20 @@ def calculate_rolling_averages(
 
             history_with_averages[averages.columns] = averages
 
+    optional_attributes = calculate_optional_attributes(
+        history_with_averages,
+        performance_sizes,
+        disciplinary_sizes,
+        include_std,
+        venue_sizes,
+        include_season_totals
+    )
+
+    if len(optional_attributes.columns) > 0:
+        history_with_averages = pd.concat(
+            [history_with_averages, optional_attributes], axis=1
+        )
+
     return history_with_averages
 
 
@@ -299,17 +548,28 @@ def merge_history_into_base(
     base,
     history_with_averages,
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
-    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    include_std=False,
+    venue_sizes=None,
+    include_season_totals=False
 ):
     """
-    Adds the averages back to the match base, prefixed home_/away_ and
-    joined by match id and side.
+    Adds the averages (and the optional attributes, if any) back to the
+    match base, prefixed home_/away_ and joined by match id and side.
     """
 
     result_base = base.copy()
     result_base['_match_id'] = result_base.index
 
-    average_columns = window_columns(performance_sizes, disciplinary_sizes)
+    average_columns = window_columns(
+        performance_sizes, disciplinary_sizes
+    ) + extra_history_columns(
+        performance_sizes,
+        disciplinary_sizes,
+        include_std,
+        venue_sizes,
+        include_season_totals
+    )
 
     for side in HISTORY_SOURCE_COLUMNS:
 
@@ -317,7 +577,10 @@ def merge_history_into_base(
             history_with_averages['side'] == side,
             ['match_id'] + average_columns
         ].rename(
-            columns={column: f'{side}_{column}' for column in average_columns}
+            columns={
+                column: side_column(side, column)
+                for column in average_columns
+            }
         )
 
         result_base = result_base.merge(
@@ -412,15 +675,17 @@ def build_missing_report(
 
 def window_sort_key(column):
     """
-    Sorts window columns by name, then by window size as a number, so
-    last2 comes before last10 (a plain string sort would not). Only used
-    with numeric_order=True: the factor bases keep the plain string sort,
-    since the experiments take their column order from the categorization.
+    Sorts window columns by name (side, statistic, perspective), then by
+    metric (avg before std), then by window size as a number, so last2
+    comes before last10 (a plain string sort would not). Only used with
+    numeric_order=True: the factor bases keep the plain string sort, since
+    the experiments take their column order from the categorization.
     """
 
-    prefix, window_size = column.rsplit('_avg_last', 1)
+    suffix = WINDOW_SUFFIX_PATTERN.search(column)
+    metric, window_size = suffix.groups()
 
-    return prefix, int(window_size)
+    return column[:suffix.start()], metric, int(window_size)
 
 
 def build_column_categorization(base, window_sizes=None, numeric_order=False):
@@ -432,6 +697,10 @@ def build_column_categorization(base, window_sizes=None, numeric_order=False):
     4. disciplinary windows
     5. performance windows
     Used to build feature sets with and without indiscipline attributes.
+    Windows are the _avg_last and _std_last columns, of every perspective
+    (general, ashome, asaway). Only when the base has them, three more
+    groups are added: disciplinary and performance season totals
+    (_season_sum) and season_matches.
     If window_sizes is given ({'performance': [...], 'disciplinary': [...]}),
     it is saved too, under the 'window_sizes' key. numeric_order=True
     sorts the window columns by size as a number (window_sort_key);
@@ -487,24 +756,34 @@ def build_column_categorization(base, window_sizes=None, numeric_order=False):
         'total_goals'
     ]
 
+    # The statistic is matched whole, followed by the optional venue
+    # perspective and the metric, so shots does not match shots_on_target
     def has_statistic(column, statistics):
         return any(
-            f'_{statistic}_avg_last' in column
+            re.search(
+                rf'_{statistic}_(?:(?:ashome|asaway)_)?'
+                r'(?:avg|std)_last\d+$',
+                column
+            )
+            for statistic in statistics
+        )
+
+    def has_season_sum(column, statistics):
+        return any(
+            column.endswith(f'_{season_sum_column(statistic)}')
             for statistic in statistics
         )
 
     disciplinary_windows = [
         column
         for column in base.columns
-        if '_avg_last' in column
-        and has_statistic(column, DISCIPLINARY_STATISTICS)
+        if has_statistic(column, DISCIPLINARY_STATISTICS)
     ]
 
     performance_style_windows = [
         column
         for column in base.columns
-        if '_avg_last' in column
-        and not has_statistic(column, DISCIPLINARY_STATISTICS)
+        if not has_statistic(column, DISCIPLINARY_STATISTICS)
         and has_statistic(column, PERFORMANCE_STATISTICS)
     ]
 
@@ -520,6 +799,29 @@ def build_column_categorization(base, window_sizes=None, numeric_order=False):
             performance_style_windows, key=sort_key
         )
     }
+
+    # Optional groups, only present in the enriched base
+    optional_groups = {
+        'disciplinary_season_totals': [
+            column
+            for column in base.columns
+            if has_season_sum(column, DISCIPLINARY_STATISTICS)
+        ],
+        'performance_season_totals': [
+            column
+            for column in base.columns
+            if has_season_sum(column, PERFORMANCE_STATISTICS)
+        ],
+        'season_matches': [
+            column
+            for column in base.columns
+            if column.endswith(f'_{SEASON_MATCHES_COLUMN}')
+        ]
+    }
+
+    for group, columns in optional_groups.items():
+        if columns:
+            categorization[group] = columns
 
     if window_sizes is not None:
         categorization['window_sizes'] = window_sizes
@@ -548,7 +850,10 @@ def calculate_rolling_windows(
     disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
     categorization_file=CATEGORIZATION_FILE,
     save_window_sizes=False,
-    numeric_order=False
+    numeric_order=False,
+    include_std=False,
+    venue_sizes=None,
+    include_season_totals=False
 ):
     """
     Runs Step 5: adds the performance and disciplinary match windows
@@ -557,6 +862,8 @@ def calculate_rolling_windows(
     returns the base. save_window_sizes=True also saves the sizes used in
     the categorization ('window_sizes' key); numeric_order=True sorts its
     window columns by size as a number (see build_column_categorization).
+    include_std, venue_sizes and include_season_totals add the optional
+    attributes (see calculate_optional_attributes); all off by default.
     """
 
     logger.info('STEP 5 - ROLLING WINDOWS OF HISTORICAL PERFORMANCE')
@@ -573,7 +880,12 @@ def calculate_rolling_windows(
         )
 
     history_with_averages = calculate_rolling_averages(
-        team_history, performance_sizes, disciplinary_sizes
+        team_history,
+        performance_sizes,
+        disciplinary_sizes,
+        include_std,
+        venue_sizes,
+        include_season_totals
     )
 
     logger.info(
@@ -582,11 +894,31 @@ def calculate_rolling_windows(
         f'({describe_sizes(disciplinary_sizes)}).'
     )
 
+    if include_std:
+        logger.info(
+            'Standard deviations computed for the windows of size '
+            f'{MIN_STD_WINDOW_SIZE} or more.'
+        )
+
+    if venue_sizes is not None:
+        logger.info(
+            'Venue windows computed (home side as home team, away side as '
+            'away team): performance '
+            f"({describe_sizes(venue_sizes['performance'])}) and "
+            f"disciplinary ({describe_sizes(venue_sizes['disciplinary'])})."
+        )
+
+    if include_season_totals:
+        logger.info('Season totals and season match counts computed.')
+
     final_base = merge_history_into_base(
         base_with_attributes,
         history_with_averages,
         performance_sizes,
-        disciplinary_sizes
+        disciplinary_sizes,
+        include_std,
+        venue_sizes,
+        include_season_totals
     )
 
     logger.info('Historical averages added to the original base.')
@@ -603,6 +935,17 @@ def calculate_rolling_windows(
             'disciplinary': list(disciplinary_sizes)
         }
 
+        if venue_sizes is not None:
+            window_sizes['venue_performance'] = list(
+                venue_sizes['performance']
+            )
+            window_sizes['venue_disciplinary'] = list(
+                venue_sizes['disciplinary']
+            )
+
+        if include_std:
+            window_sizes['min_std_window_size'] = MIN_STD_WINDOW_SIZE
+
     categorization_path = save_column_categorization(
         build_column_categorization(final_base, window_sizes, numeric_order),
         categorization_file
@@ -616,17 +959,31 @@ def calculate_rolling_windows(
 # STEP 6 - FINAL COLUMN SELECTION
 def list_window_columns(
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
-    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    include_std=False,
+    venue_sizes=None,
+    include_season_totals=False
 ):
     """
     Lists the window columns (100 with the default sizes) in the
-    attributes base order: side, then the window_columns order.
+    attributes base order: side, then the window_columns order, then the
+    optional attributes (extra_history_columns), if any.
     """
 
+    history_columns = window_columns(
+        performance_sizes, disciplinary_sizes
+    ) + extra_history_columns(
+        performance_sizes,
+        disciplinary_sizes,
+        include_std,
+        venue_sizes,
+        include_season_totals
+    )
+
     return [
-        f'{side}_{column}'
+        side_column(side, column)
         for side in HISTORY_SOURCE_COLUMNS
-        for column in window_columns(performance_sizes, disciplinary_sizes)
+        for column in history_columns
     ]
 
 
@@ -685,16 +1042,26 @@ def select_final_columns(
     attributes_base,
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
     disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
-    output_file=FINAL_BASE_FILE
+    output_file=FINAL_BASE_FILE,
+    include_std=False,
+    venue_sizes=None,
+    include_season_totals=False
 ):
     """
     Runs Step 6: selects the final columns, saves them to output_file and
-    returns them. The window sizes must be the ones used in Step 5.
+    returns them. The window sizes and the optional attribute settings
+    must be the ones used in Step 5.
     """
 
     logger.info('STEP 6 - FINAL COLUMN SELECTION')
 
-    window_columns = list_window_columns(performance_sizes, disciplinary_sizes)
+    window_columns = list_window_columns(
+        performance_sizes,
+        disciplinary_sizes,
+        include_std,
+        venue_sizes,
+        include_season_totals
+    )
     final_columns = IDENTIFICATION_COLUMNS + window_columns
 
     check_columns_present(attributes_base, final_columns)

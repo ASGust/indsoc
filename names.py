@@ -14,12 +14,23 @@ FINAL_BASE_FILE = PROCESSED_DATA_DIR / 'final_base.csv'
 # apart from the factor pipeline files above
 FEATURE_SELECTION_BASE_FILE = PROCESSED_DATA_DIR / 'feature_selection_base.csv'
 
+# Enriched feature selection base
+# (scripts/build_enriched_feature_selection_base.py): standard deviations,
+# venue windows and season totals on top of the feature selection base
+ENRICHED_FEATURE_SELECTION_BASE_FILE = (
+    PROCESSED_DATA_DIR / 'enriched_feature_selection_base.csv'
+)
+
 # Results directories and files
 RESULTS_TABLES_DIR = Path('results/tables')
 AVAILABILITY_REPORT_FILE = RESULTS_TABLES_DIR / 'availability_report.txt'
 CATEGORIZATION_FILE = RESULTS_TABLES_DIR / 'column_categorization.json'
 FEATURE_SELECTION_CATEGORIZATION_FILE = (
     RESULTS_TABLES_DIR / 'feature_selection_column_categorization.json'
+)
+ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE = (
+    RESULTS_TABLES_DIR
+    / 'enriched_feature_selection_column_categorization.json'
 )
 ATTRIBUTE_RANKING_FILE = RESULTS_TABLES_DIR / 'attribute_ranking.csv'
 ATTRIBUTE_RANKING_BY_STATISTIC_FILE = (
