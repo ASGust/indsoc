@@ -23,6 +23,7 @@ ENRICHED_FEATURE_SELECTION_BASE_FILE = (
 
 # Results directories and files
 RESULTS_TABLES_DIR = Path('results/tables')
+RESULTS_FIGURES_DIR = Path('results/figures')
 AVAILABILITY_REPORT_FILE = RESULTS_TABLES_DIR / 'availability_report.txt'
 CATEGORIZATION_FILE = RESULTS_TABLES_DIR / 'column_categorization.json'
 FEATURE_SELECTION_CATEGORIZATION_FILE = (
@@ -44,6 +45,47 @@ WINDOW_CORRELATION_HIGH_PAIRS_FILE = (
 )
 WINDOW_CORRELATION_CROSS_STATISTIC_FILE = (
     RESULTS_TABLES_DIR / 'window_correlation_cross_statistic.csv'
+)
+
+# Correlation matrix of the enriched base attributes
+# (scripts/analyze_attribute_correlation_matrix.py): disciplinary
+# attributes only, and all attributes together
+ATTRIBUTE_CORRELATION_MATRIX_DISCIPLINARY_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_matrix_disciplinary.csv'
+)
+ATTRIBUTE_CORRELATION_HIGH_PAIRS_DISCIPLINARY_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_high_pairs_disciplinary.csv'
+)
+ATTRIBUTE_CORRELATION_CROSS_STATISTIC_DISCIPLINARY_FILE = (
+    RESULTS_TABLES_DIR
+    / 'attribute_correlation_cross_statistic_disciplinary.csv'
+)
+ATTRIBUTE_CORRELATION_BY_STATISTIC_DISCIPLINARY_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_by_statistic_disciplinary.csv'
+)
+ATTRIBUTE_CORRELATION_BY_BLOCK_DISCIPLINARY_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_by_block_disciplinary.csv'
+)
+ATTRIBUTE_CORRELATION_MATRIX_ALL_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_matrix_all.csv'
+)
+ATTRIBUTE_CORRELATION_HIGH_PAIRS_ALL_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_high_pairs_all.csv'
+)
+ATTRIBUTE_CORRELATION_CROSS_STATISTIC_ALL_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_cross_statistic_all.csv'
+)
+ATTRIBUTE_CORRELATION_BY_STATISTIC_ALL_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_by_statistic_all.csv'
+)
+ATTRIBUTE_CORRELATION_BY_BLOCK_ALL_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_by_block_all.csv'
+)
+ATTRIBUTE_CORRELATION_HEATMAP_DISCIPLINARY_FILE = (
+    RESULTS_FIGURES_DIR / 'attribute_correlation_heatmap_disciplinary.png'
+)
+ATTRIBUTE_CORRELATION_HEATMAP_ALL_FILE = (
+    RESULTS_FIGURES_DIR / 'attribute_correlation_heatmap_all.png'
 )
 
 # Evaluation metrics shared by the experiments scripts
