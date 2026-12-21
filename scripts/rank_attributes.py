@@ -47,9 +47,15 @@
 # The context columns (league and weekday) enter the model but not the
 # ranking.
 #
-# Input:
-# data/processed/feature_selection_base.csv
-# results/tables/feature_selection_column_categorization.json
+# Bases (--base, default feature_selection):
+# - feature_selection: data/processed/feature_selection_base.csv and
+#   results/tables/feature_selection_column_categorization.json; outputs
+#   below
+# - enriched: data/processed/enriched_feature_selection_base.csv and
+#   results/tables/enriched_feature_selection_column_categorization.json;
+#   same outputs with the _enriched suffix (attribute_ranking_enriched.csv,
+#   attribute_ranking_by_statistic_enriched.csv), so the feature
+#   selection results are not overwritten
 #
 # Output:
 # results/tables/attribute_ranking.csv
@@ -61,6 +67,8 @@
 #
 # Run from the project root:
 #   python scripts/rank_attributes.py
+#   python scripts/rank_attributes.py --base enriched
+import argparse
 import json
 import logging
 import re
@@ -84,8 +92,12 @@ from experiments.data_preparation import (
     encode_target
 )
 from names import (
+    ATTRIBUTE_RANKING_BY_STATISTIC_ENRICHED_FILE,
     ATTRIBUTE_RANKING_BY_STATISTIC_FILE,
+    ATTRIBUTE_RANKING_ENRICHED_FILE,
     ATTRIBUTE_RANKING_FILE,
+    ENRICHED_FEATURE_SELECTION_BASE_FILE,
+    ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE,
     FEATURE_SELECTION_BASE_FILE,
     FEATURE_SELECTION_CATEGORIZATION_FILE,
     LOG_FORMAT
@@ -116,13 +128,31 @@ SEASON_CONTEXT_GROUP = 'season_context'
 
 NOISE_BLOCK = 'noise'
 
+# Base name (--base) -> input and output files
+BASES = {
+    'feature_selection': {
+        'base': FEATURE_SELECTION_BASE_FILE,
+        'categorization': FEATURE_SELECTION_CATEGORIZATION_FILE,
+        'ranking': ATTRIBUTE_RANKING_FILE,
+        'ranking_by_statistic': ATTRIBUTE_RANKING_BY_STATISTIC_FILE
+    },
+    'enriched': {
+        'base': ENRICHED_FEATURE_SELECTION_BASE_FILE,
+        'categorization': ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE,
+        'ranking': ATTRIBUTE_RANKING_ENRICHED_FILE,
+        'ranking_by_statistic': ATTRIBUTE_RANKING_BY_STATISTIC_ENRICHED_FILE
+    }
+}
 
-def load_base():
-    """Loads the feature selection base and its categorization."""
+DEFAULT_BASE = 'feature_selection'
 
-    base = pd.read_csv(FEATURE_SELECTION_BASE_FILE, encoding='utf-8-sig')
 
-    with open(FEATURE_SELECTION_CATEGORIZATION_FILE, encoding='utf-8') as file:
+def load_base(files=BASES[DEFAULT_BASE]):
+    """Loads a base and its categorization (files: a BASES entry)."""
+
+    base = pd.read_csv(files['base'], encoding='utf-8-sig')
+
+    with open(files['categorization'], encoding='utf-8') as file:
         categorization = json.load(file)
 
     return base, categorization
@@ -427,13 +457,15 @@ def print_top(ranking, title):
 
 
 # MAIN FUNCTION
-def rank_attributes():
+def rank_attributes(base_name=DEFAULT_BASE):
     """Builds, saves and prints the rankings per attribute and per
-    statistic."""
+    statistic of the given base (a BASES key)."""
 
-    logger.info('ATTRIBUTE RANKING')
+    files = BASES[base_name]
 
-    base, categorization = load_base()
+    logger.info(f'ATTRIBUTE RANKING - base: {base_name}')
+
+    base, categorization = load_base(files)
 
     window_columns = [
         column
@@ -455,17 +487,17 @@ def rank_attributes():
         statistic_importances, categorization, blocks
     )
 
-    ranking.to_csv(ATTRIBUTE_RANKING_FILE, index=False, encoding='utf-8-sig')
-    logger.info(f'Ranking per attribute saved to: {ATTRIBUTE_RANKING_FILE}')
+    ranking.to_csv(files['ranking'], index=False, encoding='utf-8-sig')
+    logger.info(f"Ranking per attribute saved to: {files['ranking']}")
 
     ranking_by_statistic.to_csv(
-        ATTRIBUTE_RANKING_BY_STATISTIC_FILE,
+        files['ranking_by_statistic'],
         index=False,
         encoding='utf-8-sig'
     )
     logger.info(
         'Ranking per statistic saved to: '
-        f'{ATTRIBUTE_RANKING_BY_STATISTIC_FILE}'
+        f"{files['ranking_by_statistic']}"
     )
 
     print_top(ranking, 'per attribute')
@@ -477,9 +509,20 @@ def rank_attributes():
 # RUN ON ITS OWN (from the project root)
 if __name__ == '__main__':
 
+    parser = argparse.ArgumentParser(
+        description='Permutation importance ranking of a base.'
+    )
+    parser.add_argument(
+        '--base',
+        choices=list(BASES),
+        default=DEFAULT_BASE,
+        help=f'base to rank (default: {DEFAULT_BASE})'
+    )
+    arguments = parser.parse_args()
+
     logging.basicConfig(
         level=logging.INFO,
         format=LOG_FORMAT
     )
 
-    rank_attributes()
+    rank_attributes(arguments.base)

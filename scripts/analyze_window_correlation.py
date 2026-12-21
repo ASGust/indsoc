@@ -6,8 +6,8 @@
 # almost the same information and dilute each other).
 #
 # Steps:
-# 1. Drops the rows with NaN in any of the 364 window columns, once
-#    (same joint removal as scripts/rank_attributes.py).
+# 1. Drops the rows with NaN in any window column, once (same joint
+#    removal as scripts/rank_attributes.py).
 # 2. For each statistic (6 performance, 4 disciplinary), side (home,
 #    away), perspective (general, ashome, asaway) and metric (avg, std),
 #    takes its window columns ordered by size and computes the Pearson
@@ -20,23 +20,34 @@
 #    with the same window size, side, perspective and metric, keeping the
 #    pairs with correlation >= CROSS_CORRELATION.
 #
-# Input:
-# data/processed/feature_selection_base.csv
-# results/tables/feature_selection_column_categorization.json
+# Bases (--base, default feature_selection):
+# - feature_selection: data/processed/feature_selection_base.csv and
+#   results/tables/feature_selection_column_categorization.json; outputs
+#   below
+# - enriched: data/processed/enriched_feature_selection_base.csv and
+#   results/tables/enriched_feature_selection_column_categorization.json;
+#   same outputs with the _enriched suffix (e.g.
+#   window_correlation_by_gap_enriched.csv), so the feature selection
+#   results are not overwritten
+# The feature selection base has only general averages, so its outputs
+# keep the original format (commit f6138aa), without the constant
+# perspective and metric columns; the enriched outputs include them.
 #
-# Output:
+# Output (perspective and metric only in the enriched outputs):
 # results/tables/window_correlation_by_gap.csv
-#   (group, statistic, side, perspective, metric, gap, correlation_mean,
+#   (group, statistic, side, [perspective, metric,] gap, correlation_mean,
 #    n_pairs)
 # results/tables/window_correlation_high_pairs.csv
-#   (group, statistic, side, perspective, metric, window_a, window_b, gap,
-#    correlation)
+#   (group, statistic, side, [perspective, metric,] window_a, window_b,
+#    gap, correlation)
 # results/tables/window_correlation_cross_statistic.csv
-#   (side, perspective, metric, window_size, feature_a, feature_b,
+#   (side, [perspective, metric,] window_size, feature_a, feature_b,
 #    correlation)
 #
 # Run from the project root:
 #   python scripts/analyze_window_correlation.py
+#   python scripts/analyze_window_correlation.py --base enriched
+import argparse
 import json
 import logging
 import re
@@ -50,11 +61,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from names import (
+    ENRICHED_FEATURE_SELECTION_BASE_FILE,
+    ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE,
     FEATURE_SELECTION_BASE_FILE,
     FEATURE_SELECTION_CATEGORIZATION_FILE,
     LOG_FORMAT,
+    WINDOW_CORRELATION_BY_GAP_ENRICHED_FILE,
     WINDOW_CORRELATION_BY_GAP_FILE,
+    WINDOW_CORRELATION_CROSS_STATISTIC_ENRICHED_FILE,
     WINDOW_CORRELATION_CROSS_STATISTIC_FILE,
+    WINDOW_CORRELATION_HIGH_PAIRS_ENRICHED_FILE,
     WINDOW_CORRELATION_HIGH_PAIRS_FILE
 )
 
@@ -66,6 +82,28 @@ HIGH_CORRELATION = 0.95
 CROSS_CORRELATION = 0.8
 SUMMARY_THRESHOLD = 0.9
 SIDES = ['home', 'away']
+
+# Base name (--base) -> input and output files
+BASES = {
+    'feature_selection': {
+        'base': FEATURE_SELECTION_BASE_FILE,
+        'categorization': FEATURE_SELECTION_CATEGORIZATION_FILE,
+        'by_gap': WINDOW_CORRELATION_BY_GAP_FILE,
+        'high_pairs': WINDOW_CORRELATION_HIGH_PAIRS_FILE,
+        'cross_statistic': WINDOW_CORRELATION_CROSS_STATISTIC_FILE,
+        'detail_columns': False
+    },
+    'enriched': {
+        'base': ENRICHED_FEATURE_SELECTION_BASE_FILE,
+        'categorization': ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE,
+        'by_gap': WINDOW_CORRELATION_BY_GAP_ENRICHED_FILE,
+        'high_pairs': WINDOW_CORRELATION_HIGH_PAIRS_ENRICHED_FILE,
+        'cross_statistic': WINDOW_CORRELATION_CROSS_STATISTIC_ENRICHED_FILE,
+        'detail_columns': True
+    }
+}
+
+DEFAULT_BASE = 'feature_selection'
 
 # Group -> categorization key
 GROUPS = {
@@ -83,17 +121,21 @@ WINDOW_PATTERN = re.compile(
 # Pairs are computed within each of these groups of columns
 BLOCK_KEYS = ['group', 'statistic', 'side', 'perspective', 'metric']
 
+# Columns left out of the outputs of a base without detail_columns
+DETAIL_COLUMNS = ['perspective', 'metric']
 
-def load_data():
+
+def load_data(files):
     """
-    Loads the base and the categorization and returns the window columns
-    of the rows with no NaN in any window, plus a table describing each
-    window column (group, side, statistic, perspective, metric, size).
+    Loads the base and the categorization (files: a BASES entry) and
+    returns the window columns of the rows with no NaN in any window, plus
+    a table describing each window column (group, side, statistic,
+    perspective, metric, size).
     """
 
-    base = pd.read_csv(FEATURE_SELECTION_BASE_FILE, encoding='utf-8-sig')
+    base = pd.read_csv(files['base'], encoding='utf-8-sig')
 
-    with open(FEATURE_SELECTION_CATEGORIZATION_FILE, encoding='utf-8') as file:
+    with open(files['categorization'], encoding='utf-8') as file:
         categorization = json.load(file)
 
     records = []
@@ -271,32 +313,48 @@ def summarize(by_gap):
     return pd.DataFrame(rows)
 
 
+def output_table(table, files):
+    """
+    Returns the table as it is saved and printed: without the
+    perspective and metric columns when the base has no detail_columns
+    (they are constant there), so the original format is kept.
+    """
+
+    if files['detail_columns']:
+        return table
+
+    return table.drop(columns=DETAIL_COLUMNS)
+
+
 # MAIN FUNCTION
-def analyze_window_correlation():
-    """Builds, saves and prints the window correlation tables."""
+def analyze_window_correlation(base_name=DEFAULT_BASE):
+    """Builds, saves and prints the window correlation tables of the
+    given base (a BASES key)."""
 
-    logger.info('WINDOW CORRELATION ANALYSIS')
+    files = BASES[base_name]
 
-    windows, columns = load_data()
+    logger.info(f'WINDOW CORRELATION ANALYSIS - base: {base_name}')
+
+    windows, columns = load_data(files)
 
     pairs = window_pairs(windows, columns)
     logger.info(f'Window pairs: {len(pairs)}')
 
     by_gap = correlation_by_gap(pairs)
-    high = high_pairs(pairs)
-    cross = cross_statistic_pairs(windows, columns)
+    high = output_table(high_pairs(pairs), files)
+    cross = output_table(cross_statistic_pairs(windows, columns), files)
 
     outputs = [
-        (by_gap, WINDOW_CORRELATION_BY_GAP_FILE),
-        (high, WINDOW_CORRELATION_HIGH_PAIRS_FILE),
-        (cross, WINDOW_CORRELATION_CROSS_STATISTIC_FILE)
+        (output_table(by_gap, files), files['by_gap']),
+        (high, files['high_pairs']),
+        (cross, files['cross_statistic'])
     ]
 
     for table, file in outputs:
         table.to_csv(file, index=False, encoding='utf-8-sig')
         logger.info(f'{len(table)} rows saved to: {file}')
 
-    summary = summarize(by_gap)
+    summary = output_table(summarize(by_gap), files)
 
     print('\n' + '=' * 79)
     print('NEIGHBOR WINDOWS (gap 1) AND FIRST GAP WITH MEAN CORRELATION '
@@ -313,6 +371,7 @@ def analyze_window_correlation():
         .groupby(BLOCK_KEYS, sort=False)
         .agg(n_pairs=('high', 'size'), n_high=('high', 'sum'))
         .reset_index()
+        .pipe(output_table, files)
         .to_string(index=False)
     )
 
@@ -327,9 +386,20 @@ def analyze_window_correlation():
 # RUN ON ITS OWN (from the project root)
 if __name__ == '__main__':
 
+    parser = argparse.ArgumentParser(
+        description='Correlation between the rolling windows of a base.'
+    )
+    parser.add_argument(
+        '--base',
+        choices=list(BASES),
+        default=DEFAULT_BASE,
+        help=f'base to analyze (default: {DEFAULT_BASE})'
+    )
+    arguments = parser.parse_args()
+
     logging.basicConfig(
         level=logging.INFO,
         format=LOG_FORMAT
     )
 
-    analyze_window_correlation()
+    analyze_window_correlation(arguments.base)

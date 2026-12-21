@@ -37,6 +37,12 @@ ATTRIBUTE_RANKING_FILE = RESULTS_TABLES_DIR / 'attribute_ranking.csv'
 ATTRIBUTE_RANKING_BY_STATISTIC_FILE = (
     RESULTS_TABLES_DIR / 'attribute_ranking_by_statistic.csv'
 )
+ATTRIBUTE_RANKING_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_ranking_enriched.csv'
+)
+ATTRIBUTE_RANKING_BY_STATISTIC_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_ranking_by_statistic_enriched.csv'
+)
 WINDOW_CORRELATION_BY_GAP_FILE = (
     RESULTS_TABLES_DIR / 'window_correlation_by_gap.csv'
 )
@@ -45,6 +51,15 @@ WINDOW_CORRELATION_HIGH_PAIRS_FILE = (
 )
 WINDOW_CORRELATION_CROSS_STATISTIC_FILE = (
     RESULTS_TABLES_DIR / 'window_correlation_cross_statistic.csv'
+)
+WINDOW_CORRELATION_BY_GAP_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR / 'window_correlation_by_gap_enriched.csv'
+)
+WINDOW_CORRELATION_HIGH_PAIRS_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR / 'window_correlation_high_pairs_enriched.csv'
+)
+WINDOW_CORRELATION_CROSS_STATISTIC_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR / 'window_correlation_cross_statistic_enriched.csv'
 )
 
 # Correlation matrix of the enriched base attributes
