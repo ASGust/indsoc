@@ -34,6 +34,9 @@ ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE = (
     / 'enriched_feature_selection_column_categorization.json'
 )
 ATTRIBUTE_RANKING_FILE = RESULTS_TABLES_DIR / 'attribute_ranking.csv'
+# Catalog of the enriched base attributes, for review
+# (scripts/export_attribute_catalog.py)
+ATTRIBUTE_CATALOG_FILE = RESULTS_TABLES_DIR / 'attribute_catalog.xlsx'
 ATTRIBUTE_RANKING_BY_STATISTIC_FILE = (
     RESULTS_TABLES_DIR / 'attribute_ranking_by_statistic.csv'
 )
