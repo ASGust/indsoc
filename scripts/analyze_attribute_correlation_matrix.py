@@ -4,14 +4,16 @@
 # attributes, with no grouping by statistic or window size (unlike
 # scripts/analyze_window_correlation.py, which compares windows of the
 # same statistic, or different statistics of the same size):
-# - disciplinary: the 4 disciplinary statistics (windows of every
-#   perspective and metric, plus the season totals), 904 columns
+# - disciplinary: the 3 disciplinary statistics (windows of every
+#   perspective and metric, plus the season percentages), 354 columns
+# - performance: the 5 performance statistics (same composition), 210
+#   columns
 # - all: every model input attribute (disciplinary + performance +
-#   season_matches), 1158 columns
+#   season_matches), 566 columns
 #
 # Steps:
 # 1. Drops the rows with NaN in any model input column, once (same joint
-#    removal for both matrices).
+#    removal for the three matrices).
 # 2. Orders the columns by statistic, perspective, metric, side and size,
 #    and computes each matrix.
 # 3. Lists every pair (upper triangle) and keeps the pairs with
@@ -26,8 +28,8 @@
 # Attribute description:
 # - windows: <side>_<statistic>[_ashome|_asaway]_<avg|std>_last<N>
 #   (perspective general, ashome or asaway; metric avg or std)
-# - season totals: <side>_<statistic>_season_sum (perspective season,
-#   metric sum, no size)
+# - season percentages: <side>_<statistic>_season (perspective season,
+#   metric pct, no size)
 # - <side>_season_matches: statistic season_matches (perspective season,
 #   metric count, no size)
 #
@@ -35,7 +37,7 @@
 # data/processed/enriched_feature_selection_base.csv
 # results/tables/enriched_feature_selection_column_categorization.json
 #
-# Output (for each scope, disciplinary and all):
+# Output (for each scope: disciplinary, performance and all):
 # results/tables/attribute_correlation_matrix_<scope>.csv
 # results/tables/attribute_correlation_high_pairs_<scope>.csv
 # results/tables/attribute_correlation_cross_statistic_<scope>.csv
@@ -62,23 +64,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from names import (
     ATTRIBUTE_CORRELATION_BY_BLOCK_ALL_FILE,
     ATTRIBUTE_CORRELATION_BY_BLOCK_DISCIPLINARY_FILE,
+    ATTRIBUTE_CORRELATION_BY_BLOCK_PERFORMANCE_FILE,
     ATTRIBUTE_CORRELATION_BY_STATISTIC_ALL_FILE,
     ATTRIBUTE_CORRELATION_BY_STATISTIC_DISCIPLINARY_FILE,
+    ATTRIBUTE_CORRELATION_BY_STATISTIC_PERFORMANCE_FILE,
     ATTRIBUTE_CORRELATION_CROSS_STATISTIC_ALL_FILE,
     ATTRIBUTE_CORRELATION_CROSS_STATISTIC_DISCIPLINARY_FILE,
+    ATTRIBUTE_CORRELATION_CROSS_STATISTIC_PERFORMANCE_FILE,
     ATTRIBUTE_CORRELATION_HEATMAP_ALL_FILE,
     ATTRIBUTE_CORRELATION_HEATMAP_DISCIPLINARY_FILE,
+    ATTRIBUTE_CORRELATION_HEATMAP_PERFORMANCE_FILE,
     ATTRIBUTE_CORRELATION_HIGH_PAIRS_ALL_FILE,
     ATTRIBUTE_CORRELATION_HIGH_PAIRS_DISCIPLINARY_FILE,
+    ATTRIBUTE_CORRELATION_HIGH_PAIRS_PERFORMANCE_FILE,
     ATTRIBUTE_CORRELATION_MATRIX_ALL_FILE,
     ATTRIBUTE_CORRELATION_MATRIX_DISCIPLINARY_FILE,
+    ATTRIBUTE_CORRELATION_MATRIX_PERFORMANCE_FILE,
     ENRICHED_FEATURE_SELECTION_BASE_FILE,
     ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE,
     LOG_FORMAT
 )
 from prepare.rolling_windows import (
-    DISCIPLINARY_STATISTICS,
-    PERFORMANCE_STATISTICS,
+    DISCIPLINARY_PERCENTAGES,
+    PERFORMANCE_PERCENTAGES,
     SEASON_MATCHES_COLUMN
 )
 
@@ -100,6 +108,16 @@ SCOPES = {
         'by_block': ATTRIBUTE_CORRELATION_BY_BLOCK_DISCIPLINARY_FILE,
         'heatmap': ATTRIBUTE_CORRELATION_HEATMAP_DISCIPLINARY_FILE
     },
+    'performance': {
+        'keys': ['performance_style_windows', 'performance_season_totals'],
+        'matrix': ATTRIBUTE_CORRELATION_MATRIX_PERFORMANCE_FILE,
+        'high_pairs': ATTRIBUTE_CORRELATION_HIGH_PAIRS_PERFORMANCE_FILE,
+        'cross_statistic':
+            ATTRIBUTE_CORRELATION_CROSS_STATISTIC_PERFORMANCE_FILE,
+        'by_statistic': ATTRIBUTE_CORRELATION_BY_STATISTIC_PERFORMANCE_FILE,
+        'by_block': ATTRIBUTE_CORRELATION_BY_BLOCK_PERFORMANCE_FILE,
+        'heatmap': ATTRIBUTE_CORRELATION_HEATMAP_PERFORMANCE_FILE
+    },
     'all': {
         'keys': [
             'disciplinary_windows',
@@ -119,16 +137,18 @@ SCOPES = {
 
 # Column order: statistic, perspective, metric, side, size
 STATISTIC_ORDER = (
-    DISCIPLINARY_STATISTICS + PERFORMANCE_STATISTICS + [SEASON_MATCHES_COLUMN]
+    DISCIPLINARY_PERCENTAGES
+    + PERFORMANCE_PERCENTAGES
+    + [SEASON_MATCHES_COLUMN]
 )
 PERSPECTIVE_ORDER = ['general', 'ashome', 'asaway', 'season']
-METRIC_ORDER = ['avg', 'std', 'sum', 'count']
+METRIC_ORDER = ['avg', 'std', 'pct', 'count']
 SIDE_ORDER = ['home', 'away']
 
 WINDOW_PATTERN = re.compile(
     r'^(home|away)_(.+?)_(?:(ashome|asaway)_)?(avg|std)_last(\d+)$'
 )
-SEASON_SUM_PATTERN = re.compile(r'^(home|away)_(.+)_season_sum$')
+SEASON_PERCENTAGE_PATTERN = re.compile(r'^(home|away)_(.+_pct)_season$')
 SEASON_MATCHES_PATTERN = re.compile(
     rf'^(home|away)_{SEASON_MATCHES_COLUMN}$'
 )
@@ -152,14 +172,14 @@ def describe_column(column):
             'size': int(size)
         }
 
-    season_sum = SEASON_SUM_PATTERN.match(column)
+    season_percentage = SEASON_PERCENTAGE_PATTERN.match(column)
 
-    if season_sum:
-        side, statistic = season_sum.groups()
+    if season_percentage:
+        side, statistic = season_percentage.groups()
         return {
             'statistic': statistic,
             'perspective': 'season',
-            'metric': 'sum',
+            'metric': 'pct',
             'side': side,
             'size': 0
         }
@@ -474,7 +494,7 @@ def analyze_scope(scope, data, categorization):
 
 # MAIN FUNCTION
 def analyze_attribute_correlation_matrix():
-    """Builds, saves and prints the outputs of both scopes."""
+    """Builds, saves and prints the outputs of every scope."""
 
     logger.info('ATTRIBUTE CORRELATION MATRIX')
 

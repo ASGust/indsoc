@@ -8,12 +8,14 @@
 # Steps:
 # 1. Drops the rows with NaN in any window column, once (same joint
 #    removal as scripts/rank_attributes.py).
-# 2. For each statistic (6 performance, 4 disciplinary), side (home,
-#    away), perspective (general, ashome, asaway) and metric (avg, std),
-#    takes its window columns ordered by size and computes the Pearson
-#    correlation of every pair of windows. The feature selection base has
-#    only general averages; the enriched base has all of them. Season
-#    totals have no window size and are left out.
+# 2. For each statistic, side (home, away), perspective (general, ashome,
+#    asaway) and metric (avg, std), takes its window columns ordered by
+#    size and computes the Pearson correlation of every pair of windows.
+#    The feature selection base has only general averages of raw counts
+#    (6 performance and 4 disciplinary statistics); the enriched base has
+#    every perspective and metric, on match percentages (5 performance and
+#    3 disciplinary, <statistic>_pct). Its season percentages have no
+#    window size and are left out.
 # 3. Summarizes the pairs by gap (|size_a - size_b|) and keeps the pairs
 #    with correlation >= HIGH_CORRELATION.
 # 4. Extra (informative only): correlation between different statistics
@@ -112,7 +114,7 @@ GROUPS = {
 }
 
 # side_statistic[_perspective]_metric_lastN (e.g. home_fouls_avg_last5,
-# away_shots_asaway_std_last3); the statistic is matched lazily, so the
+# away_shots_pct_asaway_std_last3); the statistic is matched lazily, so the
 # optional perspective is not taken as part of it
 WINDOW_PATTERN = re.compile(
     r'^(home|away)_(.+?)_(?:(ashome|asaway)_)?(avg|std)_last(\d+)$'

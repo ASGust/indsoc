@@ -67,7 +67,7 @@ WINDOW_CORRELATION_CROSS_STATISTIC_ENRICHED_FILE = (
 
 # Correlation matrix of the enriched base attributes
 # (scripts/analyze_attribute_correlation_matrix.py): disciplinary
-# attributes only, and all attributes together
+# attributes only, performance attributes only, and all together
 ATTRIBUTE_CORRELATION_MATRIX_DISCIPLINARY_FILE = (
     RESULTS_TABLES_DIR / 'attribute_correlation_matrix_disciplinary.csv'
 )
@@ -83,6 +83,22 @@ ATTRIBUTE_CORRELATION_BY_STATISTIC_DISCIPLINARY_FILE = (
 )
 ATTRIBUTE_CORRELATION_BY_BLOCK_DISCIPLINARY_FILE = (
     RESULTS_TABLES_DIR / 'attribute_correlation_by_block_disciplinary.csv'
+)
+ATTRIBUTE_CORRELATION_MATRIX_PERFORMANCE_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_matrix_performance.csv'
+)
+ATTRIBUTE_CORRELATION_HIGH_PAIRS_PERFORMANCE_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_high_pairs_performance.csv'
+)
+ATTRIBUTE_CORRELATION_CROSS_STATISTIC_PERFORMANCE_FILE = (
+    RESULTS_TABLES_DIR
+    / 'attribute_correlation_cross_statistic_performance.csv'
+)
+ATTRIBUTE_CORRELATION_BY_STATISTIC_PERFORMANCE_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_by_statistic_performance.csv'
+)
+ATTRIBUTE_CORRELATION_BY_BLOCK_PERFORMANCE_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_correlation_by_block_performance.csv'
 )
 ATTRIBUTE_CORRELATION_MATRIX_ALL_FILE = (
     RESULTS_TABLES_DIR / 'attribute_correlation_matrix_all.csv'
@@ -101,6 +117,9 @@ ATTRIBUTE_CORRELATION_BY_BLOCK_ALL_FILE = (
 )
 ATTRIBUTE_CORRELATION_HEATMAP_DISCIPLINARY_FILE = (
     RESULTS_FIGURES_DIR / 'attribute_correlation_heatmap_disciplinary.png'
+)
+ATTRIBUTE_CORRELATION_HEATMAP_PERFORMANCE_FILE = (
+    RESULTS_FIGURES_DIR / 'attribute_correlation_heatmap_performance.png'
 )
 ATTRIBUTE_CORRELATION_HEATMAP_ALL_FILE = (
     RESULTS_FIGURES_DIR / 'attribute_correlation_heatmap_all.png'
