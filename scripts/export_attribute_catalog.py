@@ -6,7 +6,7 @@
 #
 # Steps:
 # 1. Reads the model input columns of the categorization (disciplinary
-#    and performance windows, season totals and season_matches; the
+#    and performance windows, season percentages and season_matches; the
 #    identification, date and current match columns are left out).
 # 2. Describes each column: group, statistic, perspective, metric, side
 #    and window size.
@@ -21,8 +21,12 @@
 # - group: desempenho, indisciplina, contexto da temporada
 #   (season_matches)
 # - perspective: geral (general), mandante (ashome), visitante (asaway),
-#   soma na temporada (season sums), temporada (season_matches)
-# - metric: media (avg), desvio (std), soma (sum), contagem (count)
+#   temporada (season percentages and season_matches)
+# - metric: media (avg), desvio (std), percentual acumulado (season
+#   percentage, a ratio of accumulated sums), contagem (count)
+# The statistics are percentages (<statistic>_pct): points_pct is points
+# won / points possible, the others are the team's share of the match
+# total (see prepare/rolling_windows.py).
 # The venue perspectives follow option B of the enriched base: the home
 # side uses its home history (ashome), the away side its away history
 # (asaway), so mandante has only home columns and visitante only away
@@ -53,8 +57,8 @@ from names import (
     LOG_FORMAT
 )
 from prepare.rolling_windows import (
-    DISCIPLINARY_STATISTICS,
-    PERFORMANCE_STATISTICS,
+    DISCIPLINARY_PERCENTAGES,
+    PERFORMANCE_PERCENTAGES,
     SEASON_MATCHES_COLUMN
 )
 
@@ -78,14 +82,13 @@ PERSPECTIVES = {
     'general': 'geral',
     'ashome': 'mandante',
     'asaway': 'visitante',
-    'season_sum': 'soma na temporada',
     'season': 'temporada'
 }
 
 METRICS = {
     'avg': 'media',
     'std': 'desvio',
-    'sum': 'soma',
+    'season_pct': 'percentual acumulado',
     'count': 'contagem'
 }
 
@@ -97,7 +100,9 @@ SIDES = {
 # Row order: group, statistic, perspective, metric, side, size
 GROUP_ORDER = ['desempenho', 'indisciplina', 'contexto da temporada']
 STATISTIC_ORDER = (
-    PERFORMANCE_STATISTICS + DISCIPLINARY_STATISTICS + [SEASON_MATCHES_COLUMN]
+    PERFORMANCE_PERCENTAGES
+    + DISCIPLINARY_PERCENTAGES
+    + [SEASON_MATCHES_COLUMN]
 )
 PERSPECTIVE_ORDER = list(PERSPECTIVES.values())
 METRIC_ORDER = list(METRICS.values())
@@ -106,7 +111,7 @@ SIDE_ORDER = list(SIDES.values())
 WINDOW_PATTERN = re.compile(
     r'^(home|away)_(.+?)_(?:(ashome|asaway)_)?(avg|std)_last(\d+)$'
 )
-SEASON_SUM_PATTERN = re.compile(r'^(home|away)_(.+)_season_sum$')
+SEASON_PERCENTAGE_PATTERN = re.compile(r'^(home|away)_(.+_pct)_season$')
 SEASON_MATCHES_PATTERN = re.compile(
     rf'^(home|away)_{SEASON_MATCHES_COLUMN}$'
 )
@@ -151,16 +156,16 @@ def describe_column(column, group):
             'size': int(size)
         }
 
-    season_sum = SEASON_SUM_PATTERN.match(column)
+    season_percentage = SEASON_PERCENTAGE_PATTERN.match(column)
 
-    if season_sum:
-        side, statistic = season_sum.groups()
+    if season_percentage:
+        side, statistic = season_percentage.groups()
         return {
             'feature': column,
             'group': group,
             'statistic': statistic,
-            'perspective': PERSPECTIVES['season_sum'],
-            'metric': METRICS['sum'],
+            'perspective': PERSPECTIVES['season'],
+            'metric': METRICS['season_pct'],
             'side': SIDES[side],
             'size': None
         }
