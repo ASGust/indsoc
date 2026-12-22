@@ -125,13 +125,64 @@ HISTORY_SOURCE_COLUMNS = {
 }
 
 
+# PERCENTAGE STATISTICS (percentages=True; off by default, so the factor
+# pipeline and the feature selection base keep the raw counts above)
+# - points_pct: points won / points possible (3 per match)
+# - <statistic>_pct: the team's share of the match total,
+#   team / (team + opponent). goals_scored and goals_conceded would be
+#   exact complements (one is 100 minus the other), so there is a single
+#   goals_pct, the team's share of the goals of the match
+# The indiscipline index has no percentage and gets no window here.
+POINTS_PER_WIN = 3
+
+POINTS_PERCENTAGE = 'points_pct'
+
+# Percentage statistic -> raw statistic, <side>_<raw> in the match base
+SHARE_SOURCES = {
+    'yellow_cards_pct': 'yellow_cards',
+    'red_cards_pct': 'red_cards',
+    'fouls_pct': 'fouls',
+    'goals_pct': 'goals',
+    'shots_pct': 'shots',
+    'shots_on_target_pct': 'shots_on_target',
+    'corners_pct': 'corners'
+}
+
+DISCIPLINARY_PERCENTAGES = [
+    'yellow_cards_pct',
+    'red_cards_pct',
+    'fouls_pct'
+]
+
+PERFORMANCE_PERCENTAGES = [
+    'points_pct',
+    'goals_pct',
+    'shots_pct',
+    'shots_on_target_pct',
+    'corners_pct'
+]
+
+# Order used for the percentage window columns
+WINDOW_PERCENTAGES = [POINTS_PERCENTAGE] + list(SHARE_SOURCES)
+
+# Share given to each side when the total (team + opponent) is zero, in a
+# match (e.g. no red card, or a 0-0 for the goals) or in the season so far.
+# METHODOLOGICAL CHOICE: 50 stands for an equal, symmetric contribution of
+# the two teams to the outcome of that statistic (neither dominated the
+# other). It does not mean "50% of a total that did not exist". It only
+# applies when there were matches: with no earlier match in the season the
+# percentage is NaN (no data), not 50.
+ZERO_TOTAL_PERCENTAGE = 50.0
+
+
 # OPTIONAL ATTRIBUTES (all off by default, so the factor pipeline does not
 # change; turned on by scripts/build_enriched_feature_selection_base.py)
 # - standard deviation of each window, next to its average
 # - venue windows: the home side's previous matches as home team only, and
 #   the away side's previous matches as away team only
-# - season totals: sum of each statistic over the team's earlier matches
-#   of the current season, plus the number of those matches
+# - season percentages (only with percentages=True): each percentage over
+#   the team's earlier matches of the current season, as a ratio of
+#   accumulated sums, plus the number of those matches
 
 # Rolling metrics: column token -> pandas rolling method
 ROLLING_METRICS = {
@@ -166,8 +217,36 @@ def window_column(statistic, window_size, metric='avg', perspective=None):
     return f'{statistic}_{perspective_part}{metric}_last{window_size}'
 
 
-def season_sum_column(statistic):
-    return f'{statistic}_season_sum'
+def season_column(statistic):
+    return f'{statistic}_season'
+
+
+def group_statistics(percentages=False):
+    """
+    Returns the performance statistics, the disciplinary statistics and
+    all of them in window column order: percentages or raw counts.
+    """
+
+    if percentages:
+        return (
+            PERFORMANCE_PERCENTAGES,
+            DISCIPLINARY_PERCENTAGES,
+            WINDOW_PERCENTAGES
+        )
+
+    return PERFORMANCE_STATISTICS, DISCIPLINARY_STATISTICS, WINDOW_STATISTICS
+
+
+def share_percentage(team_value, opponent_value):
+    """
+    Returns the team's share (%) of team + opponent, and
+    ZERO_TOTAL_PERCENTAGE where that total is zero (equal contribution of
+    the two sides, see the constant).
+    """
+
+    total = team_value + opponent_value
+
+    return (100 * team_value / total).mask(total == 0, ZERO_TOTAL_PERCENTAGE)
 
 
 def side_column(side, column):
@@ -188,22 +267,24 @@ def std_window_sizes(sizes):
     return [size for size in sizes if size >= MIN_STD_WINDOW_SIZE]
 
 
-def window_groups(performance_sizes, disciplinary_sizes):
+def window_groups(performance_sizes, disciplinary_sizes, percentages=False):
     """
     Returns (group name, statistics, window sizes) for the performance and
     the disciplinary statistics.
     """
 
+    performance, disciplinary, _ = group_statistics(percentages)
+
     return [
-        ('performance', PERFORMANCE_STATISTICS, performance_sizes),
-        ('disciplinary', DISCIPLINARY_STATISTICS, disciplinary_sizes)
+        ('performance', performance, performance_sizes),
+        ('disciplinary', disciplinary, disciplinary_sizes)
     ]
 
 
 def window_sizes_for(statistic, performance_sizes, disciplinary_sizes):
     """Returns the window sizes of a disciplinary or performance statistic."""
 
-    if statistic in DISCIPLINARY_STATISTICS:
+    if statistic in DISCIPLINARY_STATISTICS + DISCIPLINARY_PERCENTAGES:
         return disciplinary_sizes
 
     return performance_sizes
@@ -217,7 +298,8 @@ def describe_sizes(sizes):
 
 def window_columns(
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
-    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    percentages=False
 ):
     """
     Lists the window columns, each statistic with its own group's sizes.
@@ -230,11 +312,13 @@ def window_columns(
 
     columns = []
 
+    _, _, all_statistics = group_statistics(percentages)
+
     positions = max(len(performance_sizes), len(disciplinary_sizes))
 
     for position in range(positions):
 
-        for statistic in WINDOW_STATISTICS:
+        for statistic in all_statistics:
 
             sizes = window_sizes_for(
                 statistic, performance_sizes, disciplinary_sizes
@@ -251,21 +335,22 @@ def extra_history_columns(
     disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
     include_std=False,
     venue_sizes=None,
-    include_season_totals=False
+    include_season=False,
+    percentages=False
 ):
     """
     Lists the optional team history columns (empty with the defaults):
     standard deviations of the general windows (include_std), venue
     windows (venue_sizes, {'performance': [...], 'disciplinary': [...]};
-    average, plus standard deviation if include_std) and season totals
-    (include_season_totals).
+    average, plus standard deviation if include_std) and season
+    percentages (include_season).
     """
 
     columns = []
 
     if include_std:
         for _, statistics, sizes in window_groups(
-            performance_sizes, disciplinary_sizes
+            performance_sizes, disciplinary_sizes, percentages
         ):
             for window_size in std_window_sizes(sizes):
                 columns += [
@@ -278,7 +363,9 @@ def extra_history_columns(
         metrics = ['avg', 'std'] if include_std else ['avg']
 
         for _, statistics, sizes in window_groups(
-            venue_sizes['performance'], venue_sizes['disciplinary']
+            venue_sizes['performance'],
+            venue_sizes['disciplinary'],
+            percentages
         ):
             for metric in metrics:
 
@@ -294,16 +381,18 @@ def extra_history_columns(
                         for statistic in statistics
                     ]
 
-    if include_season_totals:
+    if include_season:
         columns += [
-            season_sum_column(statistic) for statistic in WINDOW_STATISTICS
+            season_column(statistic) for statistic in WINDOW_PERCENTAGES
         ]
         columns.append(SEASON_MATCHES_COLUMN)
 
     return columns
 
 
-def rows_with_nan_per_window(base, performance_sizes, disciplinary_sizes):
+def rows_with_nan_per_window(
+    base, performance_sizes, disciplinary_sizes, percentages=False
+):
     """
     For each group and window size, flags the rows with NaN in any of that
     window's columns (both sides, all statistics of the group). Columns are
@@ -316,7 +405,7 @@ def rows_with_nan_per_window(base, performance_sizes, disciplinary_sizes):
     windows = []
 
     for group, statistics, sizes in window_groups(
-        performance_sizes, disciplinary_sizes
+        performance_sizes, disciplinary_sizes, percentages
     ):
 
         for window_size in sizes:
@@ -335,11 +424,36 @@ def rows_with_nan_per_window(base, performance_sizes, disciplinary_sizes):
     return windows
 
 
-def build_team_history(base):
+def add_match_percentages(team_history):
+    """
+    Converts each match of the team history to percentages, before any
+    window is computed: points_pct and the share statistics. The general
+    and the venue windows then run on these per-match values.
+    """
+
+    team_history[POINTS_PERCENTAGE] = (
+        100 * team_history['points'] / POINTS_PER_WIN
+    )
+
+    for statistic, raw in SHARE_SOURCES.items():
+        team_history[statistic] = share_percentage(
+            team_history[f'{raw}_team'], team_history[f'{raw}_opponent']
+        )
+
+    return team_history
+
+
+def build_team_history(base, percentages=False):
     """
     Reshapes the base into long format (one row per team and match, home
-    or away), sorted by team and date.
+    or away), sorted by team and date. With percentages=True, it has the
+    percentage of each match, plus the raw values they come from: the
+    points, and each statistic of the team (<raw>_team) and of its
+    opponent in the same match (<raw>_opponent), used by the season
+    percentages.
     """
+
+    opponent_sides = {'home': 'away', 'away': 'home'}
 
     side_histories = []
 
@@ -356,6 +470,13 @@ def build_team_history(base):
         for history_column, source_column in source_columns.items():
             side_history[history_column] = base[source_column].values
 
+        if percentages:
+            for raw in SHARE_SOURCES.values():
+                side_history[f'{raw}_team'] = base[f'{side}_{raw}'].values
+                side_history[f'{raw}_opponent'] = base[
+                    f'{opponent_sides[side]}_{raw}'
+                ].values
+
         side_histories.append(side_history)
 
     team_history = pd.concat(side_histories, ignore_index=True)
@@ -366,9 +487,19 @@ def build_team_history(base):
         ['team', 'date', 'match_id']
     ).reset_index(drop=True)
 
+    history_columns = WINDOW_STATISTICS
+
+    if percentages:
+        team_history = add_match_percentages(team_history)
+        history_columns = WINDOW_PERCENTAGES + ['points'] + [
+            f'{raw}_{owner}'
+            for raw in SHARE_SOURCES.values()
+            for owner in ('team', 'opponent')
+        ]
+
     return team_history[
         ['match_id', 'date', 'league', 'season', 'team', 'side']
-        + WINDOW_STATISTICS
+        + history_columns
     ]
 
 
@@ -407,13 +538,56 @@ def rolling_metric(
     return values
 
 
+def calculate_season_percentages(team_history):
+    """
+    Returns the season percentages of each row, from the team's earlier
+    matches of the same season only, plus the number of those matches
+    (season_matches). They are ratios of accumulated raw sums, not
+    averages of the match percentages:
+    - points: points won / (3 x season_matches)
+    - shares: sum of the team / (sum of the team + sum of its opponents in
+      those same matches)
+    NaN when season_matches is 0 (no earlier match in the season); 50 when
+    there were matches but their total is zero (ZERO_TOTAL_PERCENTAGE).
+    team_history must come from build_team_history(percentages=True).
+    """
+
+    season_groups = team_history.groupby(['team', 'season'])
+
+    def previous_sum(column):
+        # shift(1) leaves the current match out; the sum restarts at 0 in
+        # each new season
+        return season_groups[column].transform(
+            lambda series: series.shift(1, fill_value=0).cumsum()
+        )
+
+    season_matches = season_groups.cumcount()
+
+    percentages = {
+        season_column(POINTS_PERCENTAGE): (
+            100 * previous_sum('points') / (POINTS_PER_WIN * season_matches)
+        )
+    }
+
+    for statistic, raw in SHARE_SOURCES.items():
+        percentages[season_column(statistic)] = share_percentage(
+            previous_sum(f'{raw}_team'), previous_sum(f'{raw}_opponent')
+        )
+
+    season = pd.DataFrame(percentages).mask(season_matches == 0)
+    season[SEASON_MATCHES_COLUMN] = season_matches
+
+    return season
+
+
 def calculate_optional_attributes(
     team_history,
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
     disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
     include_std=False,
     venue_sizes=None,
-    include_season_totals=False
+    include_season=False,
+    percentages=False
 ):
     """
     Returns the optional attributes (see extra_history_columns) as a frame
@@ -423,16 +597,18 @@ def calculate_optional_attributes(
     - venue windows: grouped by team and side, so a row only sees the
       team's previous matches with the same side (home rows: earlier home
       matches; away rows: earlier away matches)
-    - season totals: grouped by team and season, shift(1) then cumulative
-      sum, so the current match is left out and the sum restarts at 0 in
-      each new season; season_matches counts those earlier matches
+    - season percentages: see calculate_season_percentages; they need
+      percentages=True
     """
+
+    if include_season and not percentages:
+        raise ValueError('include_season needs percentages=True')
 
     blocks = []
 
     if include_std:
         for _, statistics, sizes in window_groups(
-            performance_sizes, disciplinary_sizes
+            performance_sizes, disciplinary_sizes, percentages
         ):
             for window_size in std_window_sizes(sizes):
                 blocks.append(rolling_metric(
@@ -444,7 +620,9 @@ def calculate_optional_attributes(
         metrics = ['avg', 'std'] if include_std else ['avg']
 
         for _, statistics, sizes in window_groups(
-            venue_sizes['performance'], venue_sizes['disciplinary']
+            venue_sizes['performance'],
+            venue_sizes['disciplinary'],
+            percentages
         ):
             for metric in metrics:
 
@@ -462,22 +640,8 @@ def calculate_optional_attributes(
                         VENUE_PERSPECTIVE
                     ))
 
-    if include_season_totals:
-
-        season_groups = team_history.groupby(['team', 'season'])
-
-        # fill_value=0: nothing accumulated before the first match
-        season_sums = season_groups[WINDOW_STATISTICS].transform(
-            lambda series: series.shift(1, fill_value=0).cumsum()
-        )
-        season_sums.columns = [
-            season_sum_column(statistic) for statistic in season_sums.columns
-        ]
-
-        blocks.append(season_sums)
-        blocks.append(
-            season_groups.cumcount().rename(SEASON_MATCHES_COLUMN).to_frame()
-        )
+    if include_season:
+        blocks.append(calculate_season_percentages(team_history))
 
     if not blocks:
         return pd.DataFrame(index=team_history.index)
@@ -491,13 +655,14 @@ def calculate_rolling_averages(
     disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
     include_std=False,
     venue_sizes=None,
-    include_season_totals=False
+    include_season=False,
+    percentages=False
 ):
     """
     Adds each team's averages of its previous N matches (shift(1) excludes
     the current one); NaN while the team has fewer than N matches. N comes
     from performance_sizes or disciplinary_sizes, each group with its own.
-    include_std, venue_sizes and include_season_totals add the optional
+    include_std, venue_sizes and include_season add the optional
     attributes (see calculate_optional_attributes); all off by default.
     """
 
@@ -506,7 +671,7 @@ def calculate_rolling_averages(
     ).reset_index(drop=True)
 
     for _, statistics, window_sizes in window_groups(
-        performance_sizes, disciplinary_sizes
+        performance_sizes, disciplinary_sizes, percentages
     ):
 
         team_groups = history_with_averages.groupby('team')[statistics]
@@ -533,7 +698,8 @@ def calculate_rolling_averages(
         disciplinary_sizes,
         include_std,
         venue_sizes,
-        include_season_totals
+        include_season,
+        percentages
     )
 
     if len(optional_attributes.columns) > 0:
@@ -551,7 +717,8 @@ def merge_history_into_base(
     disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
     include_std=False,
     venue_sizes=None,
-    include_season_totals=False
+    include_season=False,
+    percentages=False
 ):
     """
     Adds the averages (and the optional attributes, if any) back to the
@@ -562,13 +729,14 @@ def merge_history_into_base(
     result_base['_match_id'] = result_base.index
 
     average_columns = window_columns(
-        performance_sizes, disciplinary_sizes
+        performance_sizes, disciplinary_sizes, percentages
     ) + extra_history_columns(
         performance_sizes,
         disciplinary_sizes,
         include_std,
         venue_sizes,
-        include_season_totals
+        include_season,
+        percentages
     )
 
     for side in HISTORY_SOURCE_COLUMNS:
@@ -640,7 +808,8 @@ def check_data_leakage(base, team_history, sample_size=3):
 def build_missing_report(
     base,
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
-    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    percentages=False
 ):
     """
     Counts, per group and window size, the rows with NaN and the teams
@@ -650,7 +819,7 @@ def build_missing_report(
     report = {}
 
     for label, rows_with_nan in rows_with_nan_per_window(
-        base, performance_sizes, disciplinary_sizes
+        base, performance_sizes, disciplinary_sizes, percentages
     ):
 
         # Both home and away teams of the affected rows
@@ -699,8 +868,8 @@ def build_column_categorization(base, window_sizes=None, numeric_order=False):
     Used to build feature sets with and without indiscipline attributes.
     Windows are the _avg_last and _std_last columns, of every perspective
     (general, ashome, asaway). Only when the base has them, three more
-    groups are added: disciplinary and performance season totals
-    (_season_sum) and season_matches.
+    groups are added: disciplinary and performance season percentages
+    (_pct_season) and season_matches.
     If window_sizes is given ({'performance': [...], 'disciplinary': [...]}),
     it is saved too, under the 'window_sizes' key. numeric_order=True
     sorts the window columns by size as a number (window_sort_key);
@@ -756,6 +925,10 @@ def build_column_categorization(base, window_sizes=None, numeric_order=False):
         'total_goals'
     ]
 
+    # Raw counts and percentages: a base only has one of the two kinds
+    disciplinary = DISCIPLINARY_STATISTICS + DISCIPLINARY_PERCENTAGES
+    performance = PERFORMANCE_STATISTICS + PERFORMANCE_PERCENTAGES
+
     # The statistic is matched whole, followed by the optional venue
     # perspective and the metric, so shots does not match shots_on_target
     def has_statistic(column, statistics):
@@ -768,23 +941,23 @@ def build_column_categorization(base, window_sizes=None, numeric_order=False):
             for statistic in statistics
         )
 
-    def has_season_sum(column, statistics):
+    def has_season_percentage(column, statistics):
         return any(
-            column.endswith(f'_{season_sum_column(statistic)}')
+            column.endswith(f'_{season_column(statistic)}')
             for statistic in statistics
         )
 
     disciplinary_windows = [
         column
         for column in base.columns
-        if has_statistic(column, DISCIPLINARY_STATISTICS)
+        if has_statistic(column, disciplinary)
     ]
 
     performance_style_windows = [
         column
         for column in base.columns
-        if not has_statistic(column, DISCIPLINARY_STATISTICS)
-        and has_statistic(column, PERFORMANCE_STATISTICS)
+        if not has_statistic(column, disciplinary)
+        and has_statistic(column, performance)
     ]
 
     sort_key = window_sort_key if numeric_order else None
@@ -805,12 +978,12 @@ def build_column_categorization(base, window_sizes=None, numeric_order=False):
         'disciplinary_season_totals': [
             column
             for column in base.columns
-            if has_season_sum(column, DISCIPLINARY_STATISTICS)
+            if has_season_percentage(column, disciplinary)
         ],
         'performance_season_totals': [
             column
             for column in base.columns
-            if has_season_sum(column, PERFORMANCE_STATISTICS)
+            if has_season_percentage(column, performance)
         ],
         'season_matches': [
             column
@@ -853,7 +1026,8 @@ def calculate_rolling_windows(
     numeric_order=False,
     include_std=False,
     venue_sizes=None,
-    include_season_totals=False
+    include_season=False,
+    percentages=False
 ):
     """
     Runs Step 5: adds the performance and disciplinary match windows
@@ -862,13 +1036,15 @@ def calculate_rolling_windows(
     returns the base. save_window_sizes=True also saves the sizes used in
     the categorization ('window_sizes' key); numeric_order=True sorts its
     window columns by size as a number (see build_column_categorization).
-    include_std, venue_sizes and include_season_totals add the optional
-    attributes (see calculate_optional_attributes); all off by default.
+    include_std, venue_sizes and include_season add the optional
+    attributes (see calculate_optional_attributes); percentages=True
+    computes the windows on the percentages of each match instead of the
+    raw counts. All off by default.
     """
 
     logger.info('STEP 5 - ROLLING WINDOWS OF HISTORICAL PERFORMANCE')
 
-    team_history = build_team_history(base_with_attributes)
+    team_history = build_team_history(base_with_attributes, percentages)
 
     logger.info(f'Team history built: {len(team_history)} rows')
 
@@ -885,7 +1061,8 @@ def calculate_rolling_windows(
         disciplinary_sizes,
         include_std,
         venue_sizes,
-        include_season_totals
+        include_season,
+        percentages
     )
 
     logger.info(
@@ -908,8 +1085,8 @@ def calculate_rolling_windows(
             f"disciplinary ({describe_sizes(venue_sizes['disciplinary'])})."
         )
 
-    if include_season_totals:
-        logger.info('Season totals and season match counts computed.')
+    if include_season:
+        logger.info('Season percentages and match counts computed.')
 
     final_base = merge_history_into_base(
         base_with_attributes,
@@ -918,14 +1095,17 @@ def calculate_rolling_windows(
         disciplinary_sizes,
         include_std,
         venue_sizes,
-        include_season_totals
+        include_season,
+        percentages
     )
 
     logger.info('Historical averages added to the original base.')
 
     check_data_leakage(base_with_attributes, team_history)
 
-    build_missing_report(final_base, performance_sizes, disciplinary_sizes)
+    build_missing_report(
+        final_base, performance_sizes, disciplinary_sizes, percentages
+    )
 
     window_sizes = None
 
@@ -962,7 +1142,8 @@ def list_window_columns(
     disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
     include_std=False,
     venue_sizes=None,
-    include_season_totals=False
+    include_season=False,
+    percentages=False
 ):
     """
     Lists the window columns (100 with the default sizes) in the
@@ -971,13 +1152,14 @@ def list_window_columns(
     """
 
     history_columns = window_columns(
-        performance_sizes, disciplinary_sizes
+        performance_sizes, disciplinary_sizes, percentages
     ) + extra_history_columns(
         performance_sizes,
         disciplinary_sizes,
         include_std,
         venue_sizes,
-        include_season_totals
+        include_season,
+        percentages
     )
 
     return [
@@ -1010,7 +1192,8 @@ def report_window_nan(
     base,
     window_columns,
     performance_sizes=PERFORMANCE_WINDOW_SIZES,
-    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES
+    disciplinary_sizes=DISCIPLINARY_WINDOW_SIZES,
+    percentages=False
 ):
     """
     Logs the NaN count per window column and the rows with NaN per group
@@ -1028,7 +1211,7 @@ def report_window_nan(
     )
 
     for label, rows_with_nan in rows_with_nan_per_window(
-        base, performance_sizes, disciplinary_sizes
+        base, performance_sizes, disciplinary_sizes, percentages
     ):
 
         logger.info(
@@ -1045,7 +1228,8 @@ def select_final_columns(
     output_file=FINAL_BASE_FILE,
     include_std=False,
     venue_sizes=None,
-    include_season_totals=False
+    include_season=False,
+    percentages=False
 ):
     """
     Runs Step 6: selects the final columns, saves them to output_file and
@@ -1060,7 +1244,8 @@ def select_final_columns(
         disciplinary_sizes,
         include_std,
         venue_sizes,
-        include_season_totals
+        include_season,
+        percentages
     )
     final_columns = IDENTIFICATION_COLUMNS + window_columns
 
@@ -1074,7 +1259,11 @@ def select_final_columns(
         print(f'{position:>3}. {column}')
 
     report_window_nan(
-        final_base, window_columns, performance_sizes, disciplinary_sizes
+        final_base,
+        window_columns,
+        performance_sizes,
+        disciplinary_sizes,
+        percentages
     )
 
     output_file.parent.mkdir(parents=True, exist_ok=True)

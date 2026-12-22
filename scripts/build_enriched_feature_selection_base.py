@@ -1,19 +1,29 @@
 # ENRICHED FEATURE SELECTION BASE
 #
 # Builds the feature selection base with the optional attributes of
-# prepare/rolling_windows.py turned on, for the 10 statistics:
-# - general windows (team's previous N matches, home and away mixed):
-#   performance 3 to 7, disciplinary 1 to 38
-# - venue windows: the home side's previous matches as home team
-#   (home_<statistic>_ashome_...) and the away side's previous matches as
-#   away team (away_<statistic>_asaway_...): performance 3 to 7,
-#   disciplinary 1 to 19 (a team has about half of its matches at each
-#   venue, so 38 would leave few complete rows)
+# prepare/rolling_windows.py turned on, on percentages instead of raw
+# counts. Each match is converted to percentages first, and every window
+# runs on those values:
+# - points_pct: points won / 3 points possible
+# - goals_pct, shots_pct, shots_on_target_pct, corners_pct, fouls_pct,
+#   yellow_cards_pct, red_cards_pct: the team's share of the match total,
+#   team / (team + opponent); 50 when the total is zero (equal
+#   contribution of the two teams, see ZERO_TOTAL_PERCENTAGE)
+# goals_pct replaces goals scored and conceded (exact complements), and
+# the indiscipline index has no window.
+#
+# Attributes, for the 8 statistics (5 performance, 3 disciplinary):
+# - general windows (team's previous N matches, home and away mixed) and
+#   venue windows (the home side's previous matches as home team,
+#   home_<statistic>_ashome_..., and the away side's previous matches as
+#   away team, away_<statistic>_asaway_...): performance 3 to 7,
+#   disciplinary 1 to 15, the same sizes for both
 # - average and standard deviation of every window; the standard
 #   deviation only from size 2 (undefined for a single match)
-# - season totals: sum of each statistic over the team's earlier matches
-#   of the current season (restarts at 0 every season) and the number of
-#   those matches (season_matches)
+# - season percentages (<statistic>_season): ratio of the sums accumulated
+#   over the team's earlier matches of the season (not the average of the
+#   match percentages), NaN before the first one; and the number of those
+#   matches (season_matches)
 #
 # A script of its own, not a change to build_feature_selection_base.py, on
 # purpose: the feature selection base and the rankings and correlations
@@ -61,11 +71,12 @@ logger = logging.getLogger(__name__)
 
 # SETTINGS
 PERFORMANCE_WINDOW_SIZES = [3, 4, 5, 6, 7]
-DISCIPLINARY_WINDOW_SIZES = list(range(1, 39))
+DISCIPLINARY_WINDOW_SIZES = list(range(1, 16))
 
+# Same sizes as the general windows
 VENUE_WINDOW_SIZES = {
-    'performance': [3, 4, 5, 6, 7],
-    'disciplinary': list(range(1, 20))
+    'performance': PERFORMANCE_WINDOW_SIZES,
+    'disciplinary': DISCIPLINARY_WINDOW_SIZES
 }
 
 # Categorization groups of the model input columns
@@ -81,14 +92,14 @@ INPUT_GROUPS = [
 def column_block(column):
     """
     Returns the block of a model input column: perspective and metric of a
-    window (e.g. 'ashome std'), or 'season_sum' / 'season_matches'.
+    window (e.g. 'ashome std'), or 'season' / 'season_matches'.
     """
 
     suffix = WINDOW_SUFFIX_PATTERN.search(column)
 
     if suffix is None:
-        if column.endswith('_season_sum'):
-            return 'season_sum'
+        if column.endswith('_season'):
+            return 'season'
         return 'season_matches'
 
     perspective = 'general'
@@ -163,7 +174,8 @@ def build_enriched_feature_selection_base():
     optional_attributes = {
         'include_std': True,
         'venue_sizes': VENUE_WINDOW_SIZES,
-        'include_season_totals': True
+        'include_season': True,
+        'percentages': True
     }
 
     attributes_base = calculate_rolling_windows(
