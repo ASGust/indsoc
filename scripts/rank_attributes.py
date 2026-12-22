@@ -34,13 +34,15 @@
 # - feature selection base (general averages only): fouls =
 #   home/away_fouls_avg_last1..38, 76 columns; shots =
 #   home/away_shots_avg_last3..7, 10 columns
-# - enriched base (general and venue averages and standard deviations,
-#   plus the season totals): 226 columns per disciplinary statistic, 42
-#   per performance statistic, and 2 in season_context
+# - enriched base (match percentages: general and venue averages and
+#   standard deviations, plus the season percentages): 118 columns per
+#   disciplinary statistic, 42 per performance statistic, and 2 in
+#   season_context
 #
 # Ranked columns: the windows of every metric and perspective (_avg_last,
 # _std_last; general, ashome, asaway) and, if the base has them, the
-# season totals (_season_sum), all in the block of their statistic, and
+# season percentages (_season), all in the block of their statistic
+# (home_fouls_pct_season in the block fouls_pct), and
 # home/away_season_matches, ranked in a group and a block of their own
 # (season_context). A group with no column in the base is skipped.
 #
@@ -115,8 +117,9 @@ N_REPEATS = 5
 SCORING = 'f1_macro'
 TOP_N = 15
 
-# Ranking group -> categorization keys (the season totals and
-# season_matches keys exist only in the enriched base)
+# Ranking group -> categorization keys (the season totals keys, which
+# hold the season percentages, and season_matches exist only in the
+# enriched base)
 GROUPS = {
     'performance': ['performance_style_windows', 'performance_season_totals'],
     'disciplinary': ['disciplinary_windows', 'disciplinary_season_totals'],
@@ -160,12 +163,13 @@ def load_base(files=BASES[DEFAULT_BASE]):
 
 def statistic_name(feature):
     """
-    Returns the statistic of a ranked column (home_fouls_avg_last5,
-    home_fouls_ashome_std_last5, home_fouls_season_sum -> fouls).
+    Returns the statistic of a ranked column (home_fouls_avg_last5 ->
+    fouls; home_fouls_pct_ashome_std_last5, home_fouls_pct_season ->
+    fouls_pct).
     """
 
     return re.sub(
-        r'(_(ashome|asaway))?_(avg|std)_last\d+$|_season_sum$',
+        r'(_(ashome|asaway))?_(avg|std)_last\d+$|_season$',
         '',
         re.sub(r'^(home|away)_', '', feature)
     )
