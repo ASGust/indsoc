@@ -46,6 +46,20 @@ ATTRIBUTE_RANKING_ENRICHED_FILE = (
 ATTRIBUTE_RANKING_BY_STATISTIC_ENRICHED_FILE = (
     RESULTS_TABLES_DIR / 'attribute_ranking_by_statistic_enriched.csv'
 )
+
+# Ranking of the window sizes (rank_attributes.py --group-by window_size):
+# all the windowed attributes, disciplinary only and performance only
+ATTRIBUTE_RANKING_BY_WINDOW_SIZE_ALL_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR / 'attribute_ranking_by_window_size_all_enriched.csv'
+)
+ATTRIBUTE_RANKING_BY_WINDOW_SIZE_DISCIPLINARY_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR
+    / 'attribute_ranking_by_window_size_disciplinary_enriched.csv'
+)
+ATTRIBUTE_RANKING_BY_WINDOW_SIZE_PERFORMANCE_ENRICHED_FILE = (
+    RESULTS_TABLES_DIR
+    / 'attribute_ranking_by_window_size_performance_enriched.csv'
+)
 WINDOW_CORRELATION_BY_GAP_FILE = (
     RESULTS_TABLES_DIR / 'window_correlation_by_gap.csv'
 )

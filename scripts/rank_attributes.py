@@ -59,6 +59,20 @@
 #   attribute_ranking_by_statistic_enriched.csv), so the feature
 #   selection results are not overwritten
 #
+# Grouping (--group-by, default statistic):
+# - statistic: everything described above
+# - window_size (enriched base only): one block per window size, with all
+#   the statistics of that size together (averages and standard
+#   deviations; general, ashome and asaway; both sides), in three
+#   variants: all the windowed columns, disciplinary only and performance
+#   only. Performance has sizes 3 to 7 and disciplinary 1 to 15, so in
+#   the variant all the sizes 8 to 15 have disciplinary columns only.
+#   Rows, X, folds, model and permutation are the same as in statistic:
+#   the variants change only the columns that are permuted, not the
+#   columns the model sees. The season percentages and season_matches
+#   have no window size: they stay in X but are in no block. No ranking
+#   per attribute is computed.
+#
 # Output:
 # results/tables/attribute_ranking.csv
 #   (group, feature, importance_mean, importance_std, rank,
@@ -66,10 +80,16 @@
 # results/tables/attribute_ranking_by_statistic.csv
 #   (group, statistic, n_columns, importance_mean, importance_std, rank,
 #    above_noise_cutoff)
+# with --group-by window_size, only
+# results/tables/attribute_ranking_by_window_size_{all,disciplinary,
+# performance}_enriched.csv
+#   (window_size, n_columns, importance_mean, importance_std, rank,
+#    above_noise_cutoff), sorted by window size
 #
 # Run from the project root:
 #   python scripts/rank_attributes.py
 #   python scripts/rank_attributes.py --base enriched
+#   python scripts/rank_attributes.py --base enriched --group-by window_size
 import argparse
 import json
 import logging
@@ -96,6 +116,9 @@ from experiments.data_preparation import (
 from names import (
     ATTRIBUTE_RANKING_BY_STATISTIC_ENRICHED_FILE,
     ATTRIBUTE_RANKING_BY_STATISTIC_FILE,
+    ATTRIBUTE_RANKING_BY_WINDOW_SIZE_ALL_ENRICHED_FILE,
+    ATTRIBUTE_RANKING_BY_WINDOW_SIZE_DISCIPLINARY_ENRICHED_FILE,
+    ATTRIBUTE_RANKING_BY_WINDOW_SIZE_PERFORMANCE_ENRICHED_FILE,
     ATTRIBUTE_RANKING_ENRICHED_FILE,
     ATTRIBUTE_RANKING_FILE,
     ENRICHED_FEATURE_SELECTION_BASE_FILE,
@@ -131,6 +154,14 @@ SEASON_CONTEXT_GROUP = 'season_context'
 
 NOISE_BLOCK = 'noise'
 
+# Window size variant (--group-by window_size) -> ranking groups whose
+# windowed columns form the blocks
+WINDOW_SIZE_VARIANTS = {
+    'all': ['performance', 'disciplinary'],
+    'disciplinary': ['disciplinary'],
+    'performance': ['performance']
+}
+
 # Base name (--base) -> input and output files
 BASES = {
     'feature_selection': {
@@ -143,11 +174,21 @@ BASES = {
         'base': ENRICHED_FEATURE_SELECTION_BASE_FILE,
         'categorization': ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE,
         'ranking': ATTRIBUTE_RANKING_ENRICHED_FILE,
-        'ranking_by_statistic': ATTRIBUTE_RANKING_BY_STATISTIC_ENRICHED_FILE
+        'ranking_by_statistic': ATTRIBUTE_RANKING_BY_STATISTIC_ENRICHED_FILE,
+        'ranking_by_window_size': {
+            'all': ATTRIBUTE_RANKING_BY_WINDOW_SIZE_ALL_ENRICHED_FILE,
+            'disciplinary':
+                ATTRIBUTE_RANKING_BY_WINDOW_SIZE_DISCIPLINARY_ENRICHED_FILE,
+            'performance':
+                ATTRIBUTE_RANKING_BY_WINDOW_SIZE_PERFORMANCE_ENRICHED_FILE
+        }
     }
 }
 
 DEFAULT_BASE = 'feature_selection'
+
+GROUPINGS = ['statistic', 'window_size']
+DEFAULT_GROUPING = 'statistic'
 
 
 def load_base(files=BASES[DEFAULT_BASE]):
@@ -185,6 +226,18 @@ def block_name(feature, group):
     return statistic_name(feature)
 
 
+def window_size(feature):
+    """
+    Returns the window size of a ranked column (home_fouls_pct_avg_last5,
+    home_fouls_pct_ashome_std_last5 -> 5), or None if it has no window
+    (home_fouls_pct_season, home_season_matches).
+    """
+
+    match = re.search(r'_last(\d+)$', feature)
+
+    return int(match.group(1)) if match else None
+
+
 def group_columns(categorization, group):
     """Returns the ranked columns of a group."""
 
@@ -200,6 +253,16 @@ def active_groups(categorization):
 
     return [
         group for group in GROUPS if group_columns(categorization, group)
+    ]
+
+
+def ranked_columns(categorization):
+    """Returns the ranked columns of all the groups in the base."""
+
+    return [
+        column
+        for group in active_groups(categorization)
+        for column in group_columns(categorization, group)
     ]
 
 
@@ -266,6 +329,36 @@ def build_blocks(categorization, noise_columns):
     return blocks
 
 
+def build_window_size_blocks(categorization, noise_columns, variant):
+    """
+    Returns window size -> columns of that size in the groups of the
+    variant, by increasing size, plus the noise block. The columns with
+    no window size are left out.
+    """
+
+    blocks = {}
+
+    for group in WINDOW_SIZE_VARIANTS[variant]:
+        for feature in group_columns(categorization, group):
+            size = window_size(feature)
+
+            if size is not None:
+                blocks.setdefault(size, []).append(feature)
+
+    blocks = dict(sorted(blocks.items()))
+
+    logger.info(
+        f'Variant {variant}: {len(blocks)} window sizes - columns per size: '
+        + ', '.join(
+            f'{size}: {len(columns)}' for size, columns in blocks.items()
+        )
+    )
+
+    blocks[NOISE_BLOCK] = noise_columns
+
+    return blocks
+
+
 def block_importances(model, X_valid, y_valid, blocks, rng):
     """
     Returns the mean drop in the score when all the columns of each block
@@ -292,11 +385,12 @@ def block_importances(model, X_valid, y_valid, blocks, rng):
     return pd.Series(importances)
 
 
-def fold_importances(X, y, blocks):
+def fitted_folds(X, y):
     """
-    Fits a random forest on the training rows of each fold and returns
-    the permutation importances on the validation rows, one column per
-    fold: per attribute and per block.
+    Fits a random forest on the training rows of each fold and yields the
+    fold name, the model and the validation rows (X and y). Logs the
+    validation score and the time of the fold when the caller is done
+    with it.
     """
 
     folds = StratifiedKFold(
@@ -304,11 +398,6 @@ def fold_importances(X, y, blocks):
         shuffle=True,
         random_state=RANDOM_STATE
     )
-
-    rng = np.random.default_rng(RANDOM_STATE)
-
-    feature_importances = {}
-    statistic_importances = {}
 
     for fold, (train_index, valid_index) in enumerate(
         folds.split(X, y), start=1
@@ -327,6 +416,30 @@ def fold_importances(X, y, blocks):
         X_valid = X.iloc[valid_index]
         y_valid = y.iloc[valid_index]
 
+        yield f'fold{fold}', model, X_valid, y_valid
+
+        score = get_scorer(SCORING)(model, X_valid, y_valid)
+
+        logger.info(
+            f'Fold {fold}/{N_FOLDS} - {len(train_index)} training rows | '
+            f'{len(valid_index)} validation rows - validation {SCORING}: '
+            f'{score:.4f} - {time.time() - start:.1f} s'
+        )
+
+
+def fold_importances(X, y, blocks):
+    """
+    Returns the permutation importances on the validation rows, one
+    column per fold: per attribute and per block.
+    """
+
+    rng = np.random.default_rng(RANDOM_STATE)
+
+    feature_importances = {}
+    statistic_importances = {}
+
+    for fold, model, X_valid, y_valid in fitted_folds(X, y):
+
         result = permutation_importance(
             model,
             X_valid,
@@ -337,25 +450,42 @@ def fold_importances(X, y, blocks):
             n_jobs=-1
         )
 
-        feature_importances[f'fold{fold}'] = pd.Series(
+        feature_importances[fold] = pd.Series(
             result.importances_mean, index=X.columns
         )
-        statistic_importances[f'fold{fold}'] = block_importances(
+        statistic_importances[fold] = block_importances(
             model, X_valid, y_valid, blocks, rng
-        )
-
-        score = get_scorer(SCORING)(model, X_valid, y_valid)
-
-        logger.info(
-            f'Fold {fold}/{N_FOLDS} - {len(train_index)} training rows | '
-            f'{len(valid_index)} validation rows - validation {SCORING}: '
-            f'{score:.4f} - {time.time() - start:.1f} s'
         )
 
     return (
         pd.DataFrame(feature_importances),
         pd.DataFrame(statistic_importances)
     )
+
+
+def fold_block_importances(X, y, variant_blocks):
+    """
+    Returns variant -> permutation importances of its blocks on the
+    validation rows, one column per fold. The variants share the model of
+    each fold, and each one starts from the same seed, so a block with
+    the same columns and position in two variants gets the same value.
+    """
+
+    rngs = {
+        variant: np.random.default_rng(RANDOM_STATE)
+        for variant in variant_blocks
+    }
+    importances = {variant: {} for variant in variant_blocks}
+
+    for fold, model, X_valid, y_valid in fitted_folds(X, y):
+        for variant, blocks in variant_blocks.items():
+            importances[variant][fold] = block_importances(
+                model, X_valid, y_valid, blocks, rngs[variant]
+            )
+
+    return {
+        variant: pd.DataFrame(folds) for variant, folds in importances.items()
+    }
 
 
 def summarize(importances):
@@ -445,6 +575,28 @@ def rank_statistics(importances, categorization, blocks):
     return pd.concat(tables, ignore_index=True)
 
 
+def rank_window_sizes(importances, blocks, variant):
+    """Returns the ranking of the window sizes of a variant, sorted by
+    window size."""
+
+    summary = summarize(importances)
+    summary.insert(0, 'n_columns', pd.Series(
+        {size: len(columns) for size, columns in blocks.items()}
+    ))
+    cutoff = summary.loc[NOISE_BLOCK, 'importance_mean']
+
+    logger.info(f'Noise cutoff per window size ({variant}): {cutoff:.5f}')
+
+    sizes = [size for size in blocks if size != NOISE_BLOCK]
+    table = rank_table(summary, sizes, variant, 'window_size', cutoff)
+
+    return (
+        table.drop(columns='group')
+        .sort_values('window_size')
+        .reset_index(drop=True)
+    )
+
+
 def print_top(ranking, title):
     """Prints the top TOP_N rows of each group."""
 
@@ -471,13 +623,9 @@ def rank_attributes(base_name=DEFAULT_BASE):
 
     base, categorization = load_base(files)
 
-    window_columns = [
-        column
-        for group in active_groups(categorization)
-        for column in group_columns(categorization, group)
-    ]
-
-    X, y, noise_columns = build_model_data(base, window_columns)
+    X, y, noise_columns = build_model_data(
+        base, ranked_columns(categorization)
+    )
     blocks = build_blocks(categorization, noise_columns)
 
     feature_importances, statistic_importances = fold_importances(
@@ -510,6 +658,49 @@ def rank_attributes(base_name=DEFAULT_BASE):
     return ranking, ranking_by_statistic
 
 
+def rank_by_window_size(base_name):
+    """Builds, saves and prints the ranking of the window sizes of the
+    given base, one table per variant."""
+
+    files = BASES[base_name]
+
+    logger.info(f'WINDOW SIZE RANKING - base: {base_name}')
+
+    base, categorization = load_base(files)
+
+    X, y, noise_columns = build_model_data(
+        base, ranked_columns(categorization)
+    )
+    variant_blocks = {
+        variant: build_window_size_blocks(
+            categorization, noise_columns, variant
+        )
+        for variant in WINDOW_SIZE_VARIANTS
+    }
+
+    importances = fold_block_importances(X, y, variant_blocks)
+
+    rankings = {}
+
+    for variant, blocks in variant_blocks.items():
+
+        ranking = rank_window_sizes(importances[variant], blocks, variant)
+        output_file = files['ranking_by_window_size'][variant]
+
+        ranking.to_csv(output_file, index=False, encoding='utf-8-sig')
+        logger.info(f'Ranking per window size saved to: {output_file}')
+
+        rankings[variant] = ranking
+
+    for variant, ranking in rankings.items():
+        print('\n' + '=' * 79)
+        print(f'WINDOW SIZES - {variant} (mean and std over {N_FOLDS} folds)')
+        print('=' * 79)
+        print(ranking.to_string(index=False, float_format='{:.5f}'.format))
+
+    return rankings
+
+
 # RUN ON ITS OWN (from the project root)
 if __name__ == '__main__':
 
@@ -522,11 +713,26 @@ if __name__ == '__main__':
         default=DEFAULT_BASE,
         help=f'base to rank (default: {DEFAULT_BASE})'
     )
+    parser.add_argument(
+        '--group-by',
+        choices=GROUPINGS,
+        default=DEFAULT_GROUPING,
+        help=f'columns permuted together (default: {DEFAULT_GROUPING})'
+    )
     arguments = parser.parse_args()
+
+    if (
+        arguments.group_by == 'window_size'
+        and 'ranking_by_window_size' not in BASES[arguments.base]
+    ):
+        parser.error('--group-by window_size needs --base enriched')
 
     logging.basicConfig(
         level=logging.INFO,
         format=LOG_FORMAT
     )
 
-    rank_attributes(arguments.base)
+    if arguments.group_by == 'window_size':
+        rank_by_window_size(arguments.base)
+    else:
+        rank_attributes(arguments.base)
