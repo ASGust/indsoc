@@ -2,15 +2,34 @@
 #
 # Outer loop: 10 stratified folds to estimate performance on unseen data.
 # Inner loop: 10 stratified folds over each outer training set, where
-# Optuna tunes the hyperparameters by macro F1. Both scenarios use the
-# same outer folds, since they share the same y.
+# Optuna tunes the hyperparameters by macro F1. Both scenarios of a base
+# use the same outer folds, since they share the same y.
 #
-# Input:
-# data/processed/final_base.csv (through prepare_modeling_data)
+# Bases (--base, default final; see experiments/data_preparation.py):
+# - final: runs its two scenarios (completo and sem_indisciplina), one
+#   after the other, in the same execution
+# - model: runs only the scenario given by --scenario (desempenho or
+#   desempenho_indisciplina)
+#
+# Input (through prepare_modeling_data):
+# - final: data/processed/final_base.csv
+# - model: data/processed/model_base.csv
 #
 # Output:
-# results/tables/experiment_results_<model_name>.csv (one file per model)
-# results/optuna_studies/optuna_studies.db (all Optuna studies)
+# - final: results/tables/experiment_results_<model_name>.csv (one file
+#   per model, with both scenarios)
+# - model: results/tables/
+#   model_base_experiment_results_<scenario>_<model_name>.csv (one file
+#   per scenario and model). The name does not start with
+#   experiment_results_, so aggregate_results.py does not mix it with the
+#   final base
+# - results/optuna_studies/optuna_studies.db (all Optuna studies; the
+#   ones of the model base start with model_base__)
+#
+# Run from the project root:
+#   python experiments/nested_cv.py random_forest
+#   python experiments/nested_cv.py random_forest --base model
+#       --scenario desempenho
 import argparse
 import json
 import logging
@@ -40,20 +59,32 @@ from xgboost import XGBClassifier
 # on its own (python experiments/nested_cv.py)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from names import LOG_FORMAT, METRICS
+from names import LOG_FORMAT, METRICS, RESULTS_TABLES_DIR
 
 logger = logging.getLogger(__name__)
 
 # Works both as python experiments/nested_cv.py and as a package import
 try:
-    from experiments.data_preparation import prepare_modeling_data
+    from experiments.data_preparation import (
+        BASES,
+        DEFAULT_BASE,
+        MODEL_SCENARIOS,
+        check_options,
+        prepare_modeling_data
+    )
 except ModuleNotFoundError:
-    from data_preparation import prepare_modeling_data
+    from data_preparation import (
+        BASES,
+        DEFAULT_BASE,
+        MODEL_SCENARIOS,
+        check_options,
+        prepare_modeling_data
+    )
 
 
 # SETTINGS
-# One SQLite file for the whole project, one study per model, scenario
-# and outer fold (e.g. knn__completo__fold3)
+# One SQLite file for the whole project, one study per base, model,
+# scenario and outer fold (see build_study_name)
 STUDIES_DB = Path('results/optuna_studies/optuna_studies.db')
 
 RANDOM_STATE = 42
@@ -290,6 +321,36 @@ MODELS = {
 }
 
 
+def build_study_name(base_name, model_name, scenario, fold):
+    """
+    Returns the Optuna study name: knn__completo__fold3 for the final
+    base (no base name, as in the studies already saved) and
+    model_base__knn__desempenho__fold3 for the model base.
+    """
+
+    study_name = f'{model_name}__{scenario}__fold{fold}'
+
+    if base_name == DEFAULT_BASE:
+        return study_name
+
+    return f'{base_name}_base__{study_name}'
+
+
+def build_output_file(base_name, model_name, scenario):
+    """
+    Returns the results CSV of an execution: one per model for the final
+    base (both scenarios together, scenario is None) and one per scenario
+    and model for the model base.
+    """
+
+    if base_name == DEFAULT_BASE:
+        return RESULTS_TABLES_DIR / f'experiment_results_{model_name}.csv'
+
+    return RESULTS_TABLES_DIR / (
+        f'{base_name}_base_experiment_results_{scenario}_{model_name}.csv'
+    )
+
+
 def compute_metrics(y_true, y_pred):
     """Computes the 5 evaluation metrics on the outer test fold."""
 
@@ -364,10 +425,19 @@ def tune_hyperparameters(model, X_train, y_train, n_trials, study_name):
     return study.best_params
 
 
-def run_nested_cv(model_name, scenario, X, y, outer_splits, n_trials=None):
+def run_nested_cv(
+    model_name,
+    scenario,
+    X,
+    y,
+    outer_splits,
+    n_trials=None,
+    base_name=DEFAULT_BASE
+):
     """
     Runs the nested cross-validation of one model on one scenario and
     returns one result row per outer fold. n_trials=None uses the model's.
+    base_name only enters the name of the Optuna studies.
     """
 
     model = MODELS[model_name]
@@ -383,7 +453,9 @@ def run_nested_cv(model_name, scenario, X, y, outer_splits, n_trials=None):
 
         best_params = tune_hyperparameters(
             model, X_train, y_train, n_trials,
-            study_name=f'{model_name}__{scenario}__fold{fold}'
+            study_name=build_study_name(
+                base_name, model_name, scenario, fold
+            )
         )
 
         # Refit on the whole outer training set, then test on unseen data
@@ -432,10 +504,16 @@ def summarize_results(results):
 
 
 # MAIN FUNCTION
-def run_experiments(model_name='logistic_regression', n_trials=None):
+def run_experiments(
+    model_name='logistic_regression',
+    n_trials=None,
+    base_name=DEFAULT_BASE,
+    scenario=None
+):
     """
-    Runs the nested cross-validation of one model on both scenarios,
-    saves the per-fold results and returns them.
+    Runs the nested cross-validation of one model, saves the per-fold
+    results and returns them. The final base runs its two scenarios; the
+    model base, only the given one.
     """
 
     optuna.logging.set_verbosity(optuna.logging.WARNING)
@@ -444,22 +522,24 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
     n_trials = n_trials or MODELS[model_name].get('n_trials', N_TRIALS)
     inner_folds = MODELS[model_name].get('inner_folds', INNER_FOLDS)
 
-    y, X_scenarios = prepare_modeling_data()
+    y, X_scenarios = prepare_modeling_data(base_name, scenario)
 
-    # Same outer folds for both scenarios
+    # Same outer folds for every scenario of the base: the split depends
+    # only on y and on the number of rows, so any scenario will do
+    first_scenario = next(iter(X_scenarios.values()))
     outer_cv = StratifiedKFold(
         n_splits=OUTER_FOLDS,
         shuffle=True,
         random_state=RANDOM_STATE
     )
-    outer_splits = list(outer_cv.split(X_scenarios['completo'], y))
+    outer_splits = list(outer_cv.split(first_scenario, y))
 
     all_results = []
 
-    for scenario, X in X_scenarios.items():
+    for name, X in X_scenarios.items():
 
         logger.info(
-            f'MODEL {model_name} - SCENARIO {scenario} '
+            f'MODEL {model_name} - SCENARIO {name} '
             f'({X.shape[1]} features) | trials: {n_trials} | '
             f'inner folds: {inner_folds}'
         )
@@ -467,19 +547,19 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
         scenario_start = time.perf_counter()
 
         all_results += run_nested_cv(
-            model_name, scenario, X, y, outer_splits, n_trials
+            model_name, name, X, y, outer_splits, n_trials, base_name
         )
 
         scenario_time = time.perf_counter() - scenario_start
 
         logger.info(
-            f'[{scenario}] Total time: {scenario_time:.1f} s '
+            f'[{name}] Total time: {scenario_time:.1f} s '
             f'({scenario_time / 60:.1f} min)'
         )
 
     results = pd.DataFrame(all_results)
 
-    output_file = Path(f'results/tables/experiment_results_{model_name}.csv')
+    output_file = build_output_file(base_name, model_name, scenario)
     output_file.parent.mkdir(parents=True, exist_ok=True)
 
     results[
@@ -495,7 +575,6 @@ def run_experiments(model_name='logistic_regression', n_trials=None):
 
 
 # RUN ON ITS OWN (from the project root)
-# e.g. python experiments/nested_cv.py random_forest
 # argparse validates model names against MODELS and lists available models
 # in --help and error messages.
 if __name__ == '__main__':
@@ -515,5 +594,26 @@ if __name__ == '__main__':
         choices=list(MODELS),
         help='model to run (default: logistic_regression)'
     )
+    parser.add_argument(
+        '--base',
+        choices=list(BASES),
+        default=DEFAULT_BASE,
+        help=f'input base (default: {DEFAULT_BASE})'
+    )
+    parser.add_argument(
+        '--scenario',
+        choices=list(MODEL_SCENARIOS),
+        help='attribute scenario (model base only, required there)'
+    )
+    arguments = parser.parse_args()
 
-    run_experiments(parser.parse_args().model_name)
+    try:
+        check_options(arguments.base, arguments.scenario)
+    except ValueError as error:
+        parser.error(str(error))
+
+    run_experiments(
+        arguments.model_name,
+        base_name=arguments.base,
+        scenario=arguments.scenario
+    )
