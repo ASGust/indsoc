@@ -21,6 +21,10 @@ ENRICHED_FEATURE_SELECTION_BASE_FILE = (
     PROCESSED_DATA_DIR / 'enriched_feature_selection_base.csv'
 )
 
+# Model base (scripts/build_model_base.py): the enriched base with only the
+# window sizes chosen for the experiments
+MODEL_BASE_FILE = PROCESSED_DATA_DIR / 'model_base.csv'
+
 # Results directories and files
 RESULTS_TABLES_DIR = Path('results/tables')
 RESULTS_FIGURES_DIR = Path('results/figures')
@@ -32,6 +36,9 @@ FEATURE_SELECTION_CATEGORIZATION_FILE = (
 ENRICHED_FEATURE_SELECTION_CATEGORIZATION_FILE = (
     RESULTS_TABLES_DIR
     / 'enriched_feature_selection_column_categorization.json'
+)
+MODEL_CATEGORIZATION_FILE = (
+    RESULTS_TABLES_DIR / 'model_column_categorization.json'
 )
 ATTRIBUTE_RANKING_FILE = RESULTS_TABLES_DIR / 'attribute_ranking.csv'
 # Catalog of the enriched base attributes, for review
